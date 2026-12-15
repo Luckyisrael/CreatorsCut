@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"creatorscut/internal/jobs"
 	"creatorscut/internal/upload"
@@ -47,6 +48,7 @@ func (s *Server) routes() {
 	s.Mux.HandleFunc("GET /jobs/{id}/review", s.getReview)
 	s.Mux.HandleFunc("GET /jobs/{id}/thumb/{name}", s.getThumb)
 	s.Mux.HandleFunc("GET /jobs/{id}/video", s.getVideo)
+	s.Mux.HandleFunc("GET /jobs/{id}/videos", s.listVideos)
 	s.Mux.HandleFunc("POST /projects/{id}/uploads", s.createUpload)
 	s.Mux.HandleFunc("GET /projects/{id}/uploads/{uid}", s.getUpload)
 	s.Mux.HandleFunc("PUT /projects/{id}/uploads/{uid}/chunks/{idx}", s.putChunk)
@@ -183,11 +185,40 @@ func (s *Server) getVideo(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, "job not found")
 		return
 	}
-	path := filepath.Join(j.OutDir, "preview.mp4")
+	// Explicit file or aspect pick, else preview.mp4, else first render.
+	name := r.URL.Query().Get("file")
+	if name == "" {
+		if a := r.URL.Query().Get("aspect"); a != "" {
+			name = "render-" + strings.ReplaceAll(a, ":", "x") + ".mp4"
+		} else {
+			name = "preview.mp4"
+		}
+	}
+	name = filepath.Base(name) // no traversal
+	path := filepath.Join(j.OutDir, name)
 	if _, err := os.Stat(path); err != nil {
-		fail(w, 404, "video not ready")
-		return
+		matches, _ := filepath.Glob(filepath.Join(j.OutDir, "render-*.mp4"))
+		if len(matches) == 0 {
+			fail(w, 404, "video not ready")
+			return
+		}
+		path = matches[0]
 	}
 	w.Header().Set("Content-Type", "video/mp4")
 	http.ServeFile(w, r, path)
+}
+
+// listVideos returns every rendered output for a job.
+func (s *Server) listVideos(w http.ResponseWriter, r *http.Request) {
+	j, err := s.Jobs.GetJob(r.PathValue("id"))
+	if err != nil {
+		fail(w, 404, "job not found")
+		return
+	}
+	matches, _ := filepath.Glob(filepath.Join(j.OutDir, "*.mp4"))
+	var items []string
+	for _, m := range matches {
+		items = append(items, "/jobs/"+j.ID+"/video?file="+filepath.Base(m))
+	}
+	respond(w, 200, map[string]any{"items": items}, "")
 }

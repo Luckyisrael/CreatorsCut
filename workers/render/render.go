@@ -118,7 +118,7 @@ func (s *Stage) renderOne(ctx context.Context, src string, p *ir.Plan, f *facts.
 	}
 
 	assPath := filepath.Join(s.WorkDir, "captions.ass")
-	ass, err := buildASS(p, f, segmentMap(p))
+	ass, err := buildASS(p, f, segmentMap(p), out.Width, out.Height)
 	if err != nil {
 		return err
 	}
@@ -179,12 +179,12 @@ func (s *Stage) musicPath(p *ir.Plan) (string, error) {
 func buildGraph(p *ir.Plan, out ir.Output, assPath string, hasMusic bool) (string, string) {
 	var vparts, aparts []string
 	for i, s := range p.Timeline.Segments {
-		vparts = append(vparts, fmt.Sprintf(
-			"[0:v]trim=start=%s:end=%s,setpts=PTS-STARTPTS[v%d]",
-			fnum(s.In), fnum(s.Out), i))
-		aparts = append(aparts, fmt.Sprintf(
-			"[0:a]atrim=start=%s:end=%s,asetpts=PTS-STARTPTS[a%d]",
-			fnum(s.In), fnum(s.Out), i))
+		vchain := fmt.Sprintf("trim=start=%s:end=%s,setpts=(PTS-STARTPTS)/%s",
+			fnum(s.In), fnum(s.Out), fnum(speedOf(s)))
+		achain := fmt.Sprintf("atrim=start=%s:end=%s,asetpts=PTS-STARTPTS%s",
+			fnum(s.In), fnum(s.Out), atempoChain(speedOf(s)))
+		vparts = append(vparts, fmt.Sprintf("[0:v]%s[v%d]", vchain, i))
+		aparts = append(aparts, fmt.Sprintf("[0:a]%s[a%d]", achain, i))
 	}
 	concatIn := func(prefix string) string {
 		var refs []string
@@ -216,6 +216,32 @@ func buildGraph(p *ir.Plan, out ir.Output, assPath string, hasMusic bool) (strin
 }
 
 func fnum(f float64) string { return strconv.FormatFloat(f, 'f', 3, 64) }
+
+func speedOf(s ir.Segment) float64 {
+	if s.Speed == 0 {
+		return 1
+	}
+	return s.Speed
+}
+
+// atempoChain emits atempo filters whose product equals speed. atempo
+// accepts 0.5–2.0 per instance (older ffmpeg), so larger factors chain.
+func atempoChain(speed float64) string {
+	if speed == 1 {
+		return ""
+	}
+	var parts []string
+	for speed > 2.0 {
+		parts = append(parts, "atempo=2.0")
+		speed /= 2.0
+	}
+	for speed < 0.5 {
+		parts = append(parts, "atempo=0.5")
+		speed /= 0.5
+	}
+	parts = append(parts, fmt.Sprintf("atempo=%s", fnum(speed)))
+	return "," + strings.Join(parts, ",")
+}
 
 // escapeFilterPath quotes a path for use inside a filtergraph option.
 func escapeFilterPath(p string) string {

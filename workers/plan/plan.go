@@ -175,10 +175,31 @@ func heroOverlay(f *facts.Facts, segs []ir.Segment) *ir.Overlay {
 	if text == "" {
 		return nil
 	}
+	outAt, ok := srcToOutput(segs, at)
+	if !ok {
+		return nil // peak falls in a cut region — no overlay
+	}
 	return &ir.Overlay{
-		At: at, Type: ir.OverlayCallout, Text: truncate(text, 60),
+		At: outAt, Type: ir.OverlayCallout, Text: truncate(text, 60),
 		Style: "hero.pop", Dur: 1.6, Track: 1,
 	}
+}
+
+// srcToOutput maps a source timestamp to output-timeline seconds through
+// the segment list (Overlay.At is output-time per the IR contract).
+func srcToOutput(segs []ir.Segment, srcT float64) (float64, bool) {
+	outT := 0.0
+	for _, s := range segs {
+		sp := s.Speed
+		if sp == 0 {
+			sp = 1
+		}
+		if srcT >= s.In && srcT <= s.Out {
+			return outT + (srcT-s.In)/sp, true
+		}
+		outT += (s.Out - s.In) / sp
+	}
+	return 0, false
 }
 
 func sentenceAt(words []facts.Word, t float64) string {

@@ -64,14 +64,16 @@ func wordCues(words []facts.Word) []cue {
 }
 
 // buildASS emits a minimal ASS subtitle file: Default style for captions,
-// Hero style for callouts. All times already mapped to output timeline.
-func buildASS(plan *ir.Plan, facts *facts.Facts, timeMap func(float64) (float64, bool)) (string, error) {
+// Hero style for callouts. Caption times are mapped to output timeline;
+// overlay times are already output-timeline. width/height are the output
+// frame dims so PlayRes margins land correctly on any aspect.
+func buildASS(plan *ir.Plan, facts *facts.Facts, timeMap func(float64) (float64, bool), width, height int) (string, error) {
 	var b strings.Builder
 	capID := "clean"
 	if plan.Captions != nil && plan.Captions.Style != "" {
 		capID = plan.Captions.Style
 	}
-	b.WriteString(assHeader(capID))
+	b.WriteString(assHeader(capID, width, height))
 
 	b.WriteString("[Events]\n")
 	b.WriteString("Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")

@@ -33,10 +33,11 @@ func lookupCaptionStyle(id string) captionStyle {
 }
 
 // assHeader emits the script header + Default/hero styles for a caption id.
-func assHeader(capStyle string) string {
+// PlayRes matches the output frame so margin/alignment values are true pixels.
+func assHeader(capStyle string, width, height int) string {
 	cs := lookupCaptionStyle(capStyle)
 	var b strings.Builder
-	b.WriteString("[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\n\n")
+	fmt.Fprintf(&b, "[Script Info]\nScriptType: v4.00+\nPlayResX: %d\nPlayResY: %d\n\n", width, height)
 	b.WriteString("[V4+ Styles]\n")
 	b.WriteString("Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n")
 	fmt.Fprintf(&b, "Style: Default,%s,%d,%s,&H000000FF,&H00000000,&H80000000,%d,0,0,0,100,100,0,0,1,%d,0,%d,60,60,%d,1\n",
