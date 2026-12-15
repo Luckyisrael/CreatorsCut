@@ -88,7 +88,7 @@ func (m *Manager) Review(j *Job) (*Review, error) {
 		r.Aspects = append(r.Aspects, o.Aspect)
 	}
 	outT := 0.0
-	for i, s := range p.Timeline.Segments {
+	for i, s := range p.FootageSegments() {
 		sp := s.Speed
 		if sp == 0 {
 			sp = 1
@@ -130,7 +130,7 @@ func (m *Manager) ensureThumbs(j *Job, p *ir.Plan, mezz string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	for i, s := range p.Timeline.Segments {
+	for i, s := range p.FootageSegments() {
 		dst := filepath.Join(dir, fmt.Sprintf("seg-%03d.jpg", i))
 		if _, err := os.Stat(dst); err == nil {
 			continue

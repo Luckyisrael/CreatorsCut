@@ -105,6 +105,11 @@ func (c *LLMConfig) Generate(ctx context.Context, f *facts.Facts, p Params, doct
 			for i := range plan.Timeline.Segments {
 				plan.Timeline.Segments[i].Src = p.SrcKey
 			}
+			for i := range plan.Scenes {
+				if plan.Scenes[i].Kind == ir.SceneFootage || plan.Scenes[i].Kind == ir.SceneComposite {
+					plan.Scenes[i].Src = p.SrcKey
+				}
+			}
 			return plan, nil
 		}
 		lastErr = err

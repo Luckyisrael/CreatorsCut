@@ -78,3 +78,41 @@ func TestRejectsBadPlans(t *testing.T) {
 		})
 	}
 }
+
+func TestScenePlans(t *testing.T) {
+	p := validPlan()
+	p.Timeline = Timeline{}
+	p.Scenes = []Scene{
+		{Kind: SceneFootage, Src: "m.mp4", In: 0, Out: 4, Speed: 1, Layout: LayoutPiP},
+		{Kind: SceneCard, Component: "typed_sentence", Text: "PRICE MATTERS", Dur: 3},
+		{Kind: SceneComposite, Component: "checklist", Items: []string{"a", "b"}, Dur: 2.5, Audio: AudioVoicePiP},
+	}
+	if err := p.Validate(); err != nil {
+		t.Fatalf("valid scene plan rejected: %v", err)
+	}
+	if got := p.FootageSegments(); len(got) != 1 {
+		t.Fatalf("expected 1 footage segment, got %d", len(got))
+	}
+
+	bad := []struct {
+		name string
+		sc   Scene
+	}{
+		{"bad kind", Scene{Kind: "hologram", Dur: 1}},
+		{"footage no src", Scene{Kind: SceneFootage, In: 0, Out: 1}},
+		{"footage bad range", Scene{Kind: SceneFootage, Src: "m", In: 5, Out: 2}},
+		{"footage bad layout", Scene{Kind: SceneFootage, Src: "m", In: 0, Out: 1, Layout: "holo"}},
+		{"card no component", Scene{Kind: SceneCard, Dur: 1}},
+		{"card no dur", Scene{Kind: SceneCard, Component: "quote"}},
+	}
+	for _, tc := range bad {
+		t.Run(tc.name, func(t *testing.T) {
+			q := validPlan()
+			q.Timeline = Timeline{}
+			q.Scenes = []Scene{tc.sc}
+			if err := q.Validate(); err == nil {
+				t.Fatal("expected validation error, got nil")
+			}
+		})
+	}
+}

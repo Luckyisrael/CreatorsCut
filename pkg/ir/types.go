@@ -4,7 +4,8 @@ package ir
 // and the deterministic render workers. See PLAN.md §5.
 type Plan struct {
 	Meta     Meta      `json:"meta"`
-	Timeline Timeline  `json:"timeline"`
+	Timeline Timeline  `json:"timeline,omitempty"` // footage-only spine (v1)
+	Scenes   []Scene   `json:"scenes,omitempty"`   // composition spine (v2)
 	Captions *Captions `json:"captions,omitempty"`
 	Overlays []Overlay `json:"overlays,omitempty"`
 	Audio    *Audio    `json:"audio,omitempty"`
