@@ -43,8 +43,18 @@ func (p *Plan) Validate() error {
 			return fmt.Errorf("outputs[%d]: invalid dimensions %dx%d", i, o.Width, o.Height)
 		}
 	}
-	if err := p.Timeline.validate(); err != nil {
-		return err
+	// Spine: scenes (v2) or timeline.segments (v1 footage-only). At least
+	// one must carry content.
+	if len(p.Scenes) == 0 {
+		if err := p.Timeline.validate(); err != nil {
+			return err
+		}
+	} else {
+		for i := range p.Scenes {
+			if err := p.Scenes[i].validate(i); err != nil {
+				return err
+			}
+		}
 	}
 	if p.Captions != nil {
 		if p.Captions.Style == "" {
@@ -67,7 +77,7 @@ func (p *Plan) Validate() error {
 
 func (t *Timeline) validate() error {
 	if len(t.Segments) == 0 {
-		return errors.New("timeline.segments must not be empty")
+		return errors.New("plan has neither scenes nor timeline.segments")
 	}
 	for i, s := range t.Segments {
 		if s.Src == "" {

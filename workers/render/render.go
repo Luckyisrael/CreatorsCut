@@ -49,7 +49,7 @@ func segmentMap(p *ir.Plan) timeMapFn {
 	}
 	var spans []span
 	outT := 0.0
-	for _, s := range p.Timeline.Segments {
+	for _, s := range p.FootageSegments() {
 		sp := span{srcIn: s.In, srcOut: s.Out, outT: outT, speed: s.Speed}
 		if sp.speed == 0 {
 			sp.speed = 1
@@ -70,7 +70,7 @@ func segmentMap(p *ir.Plan) timeMapFn {
 // ExpectedDuration is the output length implied by the plan's segments.
 func ExpectedDuration(p *ir.Plan) float64 {
 	var d float64
-	for _, s := range p.Timeline.Segments {
+	for _, s := range p.FootageSegments() {
 		sp := s.Speed
 		if sp == 0 {
 			sp = 1
@@ -177,8 +177,9 @@ func (s *Stage) musicPath(p *ir.Plan) (string, error) {
 // trim+setpts → concat → ass burn → scale/pad. Audio: same trims →
 // concat → [music duck under voice] → loudnorm.
 func buildGraph(p *ir.Plan, out ir.Output, assPath string, hasMusic bool) (string, string) {
+	segs := p.FootageSegments()
 	var vparts, aparts []string
-	for i, s := range p.Timeline.Segments {
+	for i, s := range segs {
 		vchain := fmt.Sprintf("trim=start=%s:end=%s,setpts=(PTS-STARTPTS)/%s",
 			fnum(s.In), fnum(s.Out), fnum(speedOf(s)))
 		achain := fmt.Sprintf("atrim=start=%s:end=%s,asetpts=PTS-STARTPTS%s",
@@ -188,14 +189,14 @@ func buildGraph(p *ir.Plan, out ir.Output, assPath string, hasMusic bool) (strin
 	}
 	concatIn := func(prefix string) string {
 		var refs []string
-		for i := range p.Timeline.Segments {
+		for i := range p.FootageSegments() {
 			refs = append(refs, fmt.Sprintf("[%s%d]", prefix, i))
 		}
 		return strings.Join(refs, "")
 	}
 	vchain := concatIn("v")
 	achain := concatIn("a")
-	n := len(p.Timeline.Segments)
+	n := len(p.FootageSegments())
 
 	vf := strings.Join(vparts, ";") + ";" +
 		fmt.Sprintf("%s concat=n=%d:v=1:a=0 [vcat];", vchain, n) +

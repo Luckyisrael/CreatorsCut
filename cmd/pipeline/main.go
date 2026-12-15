@@ -127,7 +127,7 @@ func main() {
 	planPath := filepath.Join(out, "plan.json")
 	writeJSON(planPath, p)
 	fmt.Printf("      plan v%d: %d segments, captions=%v, overlays=%d\n",
-		p.Meta.Version, len(p.Timeline.Segments), p.Captions != nil, len(p.Overlays))
+		p.Meta.Version, len(p.FootageSegments()), p.Captions != nil, len(p.Overlays))
 
 	if *planOnly {
 		fmt.Println("pipeline complete (plan only)")
