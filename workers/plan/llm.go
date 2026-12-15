@@ -164,13 +164,13 @@ func compactFacts(f *facts.Facts) map[string]any {
 		},
 		"voice":    f.Voice,
 		"silences": f.Silences,
-		"takes":    f.Takes,
+		"takes":    compactTakes(f.Takes),
 		"face": map[string]any{
 			"fps":          f.Face.FPS,
 			"sample_count": len(f.Face.Samples),
 			"coverage":     faceCoverage(f),
 		},
-		"scenes": f.Scenes,
+		"scenes": mergeScenes(f.Scenes),
 		"audio": map[string]any{
 			"lufs":         f.Audio.LUFS,
 			"mean_volume":  f.Audio.MeanVolume,
@@ -178,6 +178,38 @@ func compactFacts(f *facts.Facts) map[string]any {
 			"envelope":     env,
 		},
 	}
+}
+
+// compactTakes keeps only planner-relevant take fields, capped — the id and
+// flags list are render/debug detail the planner never uses.
+func compactTakes(takes []facts.Take) []map[string]any {
+	const max = 40
+	if len(takes) > max {
+		takes = takes[:max]
+	}
+	out := make([]map[string]any, 0, len(takes))
+	for _, t := range takes {
+		out = append(out, map[string]any{
+			"start": t.Start, "end": t.End,
+			"score": t.Score, "reason": t.Reason,
+		})
+	}
+	return out
+}
+
+// mergeScenes collapses consecutive same-type scenes — 122 raw cuts on a
+// long video is noise; ~40 merged segments carry the same signal at a
+// fraction of the token cost.
+func mergeScenes(scenes []facts.SceneSeg) []facts.SceneSeg {
+	var out []facts.SceneSeg
+	for _, s := range scenes {
+		if n := len(out); n > 0 && out[n-1].Type == s.Type {
+			out[n-1].End = s.End
+			continue
+		}
+		out = append(out, s)
+	}
+	return out
 }
 
 // transcriptChunk is a time-anchored slice of the transcript so the planner
