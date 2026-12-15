@@ -89,3 +89,8 @@ Plus these project rules:
 - `education/` holds plain-language write-ups after each phase/chunk: what was
   built, why decisions were made, how the code works, alternatives rejected.
   Written for the product owner to learn the codebase — update it as we go.
+
+## Git
+
+- Commit messages: concise, why-focused. Never add tool/agent attribution
+  or co-author trailers — commits must not identify the assistant.
