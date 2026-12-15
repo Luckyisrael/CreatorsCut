@@ -74,3 +74,18 @@ Plus these project rules:
 1. Check `PLAN.md` for the decision/context.
 2. Check `pkg/ir` + `pkg/facts` schemas before inventing shapes.
 3. Prefer extending an existing worker/skill/style over adding a parallel one.
+
+## Verification (non-negotiable)
+
+- **Never assume something works.** Every change is verified before moving on:
+  `go build ./...`, `go vet ./...`, and `go test ./...` for the packages touched.
+  For pipeline stages, verify on real fixtures (`testdata/`) — a stage that
+  "should work" is not done.
+- A phase/item is only complete when its verification evidence exists
+  (tests pass, fixture run produces expected artifacts, schema validates).
+
+## Education log
+
+- `education/` holds plain-language write-ups after each phase/chunk: what was
+  built, why decisions were made, how the code works, alternatives rejected.
+  Written for the product owner to learn the codebase — update it as we go.

@@ -1,0 +1,46 @@
+package ir
+
+// Plan is the Edit Plan IR — the semantic contract between the LLM planner
+// and the deterministic render workers. See PLAN.md §5.
+type Plan struct {
+	Meta     Meta      `json:"meta"`
+	Timeline Timeline  `json:"timeline"`
+	Captions *Captions `json:"captions,omitempty"`
+	Overlays []Overlay `json:"overlays,omitempty"`
+	Audio    *Audio    `json:"audio,omitempty"`
+	QA       []string  `json:"qa,omitempty"`
+}
+
+type Meta struct {
+	Type     string   `json:"type"`
+	BrandKit string   `json:"brand_kit,omitempty"`
+	Title    string   `json:"title,omitempty"`
+	Version  int      `json:"version"`
+	Outputs  []Output `json:"outputs"`
+}
+
+type Output struct {
+	Aspect string `json:"aspect"`
+	Width  int    `json:"width"`
+	Height int    `json:"height"`
+}
+
+type Timeline struct {
+	Segments []Segment `json:"segments"`
+}
+
+// Segment is one clip range on the output timeline. Src is an artifact key
+// in object storage, In/Out are source seconds, Speed defaults to 1.0.
+type Segment struct {
+	Src        string  `json:"src"`
+	In         float64 `json:"in"`
+	Out        float64 `json:"out"`
+	Speed      float64 `json:"speed"`
+	Transition string  `json:"transition,omitempty"`
+	Reason     string  `json:"reason,omitempty"`
+}
+
+type Captions struct {
+	Style string `json:"style"`
+	Mode  string `json:"mode"`
+}
