@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"creatorscut/internal/notify"
 	"creatorscut/internal/store"
 	"creatorscut/pkg/facts"
 	"creatorscut/pkg/ir"
@@ -21,13 +22,14 @@ import (
 
 // Status values follow the pipeline lifecycle.
 const (
-	StatusQueued          = "queued"
-	StatusIngesting       = "ingesting"
-	StatusAnalyzing       = "analyzing"
+	StatusQueued           = "queued"
+	StatusIngesting        = "ingesting"
+	StatusAnalyzing        = "analyzing"
 	StatusAwaitingApproval = "awaiting_approval"
-	StatusRendering       = "rendering"
-	StatusDone            = "done"
-	StatusFailed          = "failed"
+	StatusRendering        = "rendering"
+	StatusDone             = "done"
+	StatusFailed           = "failed"
+	StatusRejected         = "rejected"
 )
 
 // Job is one render request against a project.
@@ -57,10 +59,11 @@ type Manager struct {
 	RootDir  string // base dir for work/out artifacts
 	Aspect   string
 	CapStyle string
+	Notify   notify.Notifier // nil → no-op
 }
 
 func NewManager(st *store.Store, root string) *Manager {
-	return &Manager{Store: st, RootDir: root, Aspect: "9:16", CapStyle: "clean"}
+	return &Manager{Store: st, RootDir: root, Aspect: "9:16", CapStyle: "clean", Notify: notify.Nop{}}
 }
 
 // CreateProject persists a new project.
@@ -124,11 +127,43 @@ func (m *Manager) Approve(ctx context.Context, id string) (*Job, error) {
 	return j, nil
 }
 
+// Reject marks an awaiting_approval job as rejected — terminal, no render.
+func (m *Manager) Reject(id string) (*Job, error) {
+	j, err := m.GetJob(id)
+	if err != nil {
+		return nil, err
+	}
+	if j.Status != StatusAwaitingApproval {
+		return nil, fmt.Errorf("job %s not awaiting approval (status %s)", id, j.Status)
+	}
+	j.Status = StatusRejected
+	j.UpdatedAt = time.Now().UTC()
+	if err := m.Store.Save("job", j.ID, j); err != nil {
+		return nil, err
+	}
+	m.notify(j, "edit rejected")
+	return j, nil
+}
+
 func (m *Manager) setStatus(j *Job, status, stage string) {
 	j.Status = status
 	j.Stage = stage
 	j.UpdatedAt = time.Now().UTC()
 	_ = m.Store.Save("job", j.ID, j)
+	switch status {
+	case StatusAwaitingApproval:
+		m.notify(j, "edit plan ready for review")
+	case StatusDone:
+		m.notify(j, "video ready")
+	case StatusFailed:
+		m.notify(j, "job failed: "+j.Error)
+	}
+}
+
+func (m *Manager) notify(j *Job, msg string) {
+	if m.Notify != nil {
+		m.Notify.Notify(context.Background(), j.ID, j.Status, msg)
+	}
 }
 
 func (m *Manager) fail(j *Job, err error) {
@@ -136,6 +171,7 @@ func (m *Manager) fail(j *Job, err error) {
 	j.Error = err.Error()
 	j.UpdatedAt = time.Now().UTC()
 	_ = m.Store.Save("job", j.ID, j)
+	m.notify(j, "job failed: "+err.Error())
 }
 
 // Run executes ingest→analyze→plan synchronously up to the approval gate.

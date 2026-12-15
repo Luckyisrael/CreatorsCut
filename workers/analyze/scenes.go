@@ -57,7 +57,7 @@ func detectCuts(ctx context.Context, src string, threshold float64) ([]float64, 
 
 // motionFrame is one sampled luma-delta measurement.
 type motionFrame struct {
-	T   float64
+	T    float64
 	YAVG float64
 }
 

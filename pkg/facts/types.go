@@ -4,15 +4,15 @@ package facts
 // computed about the source footage. The LLM planner reads Facts, never
 // pixels. See PLAN.md §5 engine rules.
 type Facts struct {
-	Meta       Meta        `json:"meta"`
-	Transcript Transcript  `json:"transcript"`
-	Voice      []Interval  `json:"voice"`
-	Silences   []Interval  `json:"silences"`
-	Takes      []Take      `json:"takes"`
-	Face       FaceTrack   `json:"face"`
-	Scenes     []SceneSeg  `json:"scenes"`
-	Audio      AudioFacts  `json:"audio"`
-	SafeZones  *SafeZones  `json:"safe_zones,omitempty"`
+	Meta       Meta       `json:"meta"`
+	Transcript Transcript `json:"transcript"`
+	Voice      []Interval `json:"voice"`
+	Silences   []Interval `json:"silences"`
+	Takes      []Take     `json:"takes"`
+	Face       FaceTrack  `json:"face"`
+	Scenes     []SceneSeg `json:"scenes"`
+	Audio      AudioFacts `json:"audio"`
+	SafeZones  *SafeZones `json:"safe_zones,omitempty"`
 }
 
 type Meta struct {
@@ -47,8 +47,8 @@ type Take struct {
 	ID     string   `json:"id"`
 	Start  float64  `json:"start"`
 	End    float64  `json:"end"`
-	Score  float64  `json:"score"`  // fluency/quality heuristic 0..1
-	Flags  []string `json:"flags"`  // e.g. "retake", "false_start", "noise"
+	Score  float64  `json:"score"` // fluency/quality heuristic 0..1
+	Flags  []string `json:"flags"` // e.g. "retake", "false_start", "noise"
 	Reason string   `json:"reason,omitempty"`
 }
 

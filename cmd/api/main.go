@@ -12,7 +12,9 @@ import (
 	"creatorscut/internal/api"
 	"creatorscut/internal/config"
 	"creatorscut/internal/jobs"
+	"creatorscut/internal/notify"
 	"creatorscut/internal/store"
+	"creatorscut/internal/upload"
 )
 
 func main() {
@@ -34,8 +36,14 @@ func main() {
 	}
 	mgr := jobs.NewManager(st, abs)
 	mgr.Aspect = *aspect
+	mgr.Notify = notify.LogNotifier{}
 
-	srv := api.NewServer(mgr)
+	ups, err := upload.New(st, filepath.Join(abs, "uploads"))
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	srv := api.NewServer(mgr, ups)
 	fmt.Printf("creatorscut api listening on %s (data: %s)\n", *addr, abs)
 	log.Fatal(http.ListenAndServe(*addr, srv))
 }

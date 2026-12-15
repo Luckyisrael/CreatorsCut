@@ -16,7 +16,7 @@ import (
 type sidecarJSON struct {
 	Voice []facts.Interval `json:"voice"`
 	Face  struct {
-		FPS     float64          `json:"fps"`
+		FPS     float64            `json:"fps"`
 		Samples []facts.FaceSample `json:"samples"`
 	} `json:"face"`
 }

@@ -19,9 +19,9 @@ type Stage struct {
 
 // Output describes what ingest produced.
 type Output struct {
-	Mezzanine string       // normalized video path
-	Meta      media.Probe  // probed source metadata
-	FactsMeta facts.Meta   // seed for the facts doc
+	Mezzanine string      // normalized video path
+	Meta      media.Probe // probed source metadata
+	FactsMeta facts.Meta  // seed for the facts doc
 }
 
 // Run probes src and writes a normalized mezzanine next to it.
