@@ -87,21 +87,32 @@ func buildASS(plan *ir.Plan, facts *facts.Facts, timeMap func(float64) (float64,
 				assTime(s), assTime(e), escapeASS(c.Text))
 		}
 	}
+	// Overlay At is already output-timeline seconds — no timeMap needed.
 	for _, ov := range plan.Overlays {
-		if ov.Type != ir.OverlayCallout && ov.Type != ir.OverlayHeroText {
-			continue
+		style, ok := overlayASSStyle[ov.Type]
+		if !ok || ov.Text == "" {
+			continue // asset-backed types (pip/broll/meme) not yet rendered
 		}
-		s, ok1 := timeMap(ov.At)
 		end := ov.At + ov.Dur
-		if end == 0 {
+		if ov.Dur <= 0 {
 			end = ov.At + 1.5
 		}
-		e, ok2 := timeMap(end)
-		if !ok1 || !ok2 || e <= s {
-			continue
+		text := ov.Text
+		if style == "Hero" {
+			text = strings.ToUpper(text)
 		}
-		fmt.Fprintf(&b, "Dialogue: 1,%s,%s,Hero,,0,0,0,,%s\n",
-			assTime(s), assTime(e), escapeASS(strings.ToUpper(ov.Text)))
+		fmt.Fprintf(&b, "Dialogue: 1,%s,%s,%s,,0,0,0,,%s\n",
+			assTime(ov.At), assTime(end), style, escapeASS(text))
 	}
 	return b.String(), nil
+}
+
+// overlayASSStyle maps plan overlay types to ASS style names. Types absent
+// here need assets the ffmpeg path can't composite yet.
+var overlayASSStyle = map[string]string{
+	ir.OverlayHeroText:   "Hero",
+	ir.OverlayCallout:    "Hero",
+	ir.OverlayLowerThird: "LowerThird",
+	ir.OverlayTitleCard:  "TitleCard",
+	ir.OverlayEndCard:    "EndCard",
 }
