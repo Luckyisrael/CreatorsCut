@@ -80,7 +80,9 @@ func firstEnv(keys ...string) string {
 // Generate asks the LLM for an edit plan, validates it, and retries once
 // with the validation error fed back. doctrine is the skill-pack text.
 func (c *LLMConfig) Generate(ctx context.Context, f *facts.Facts, p Params, doctrine string) (*ir.Plan, error) {
-	factsJSON, err := json.Marshal(f)
+	// The planner needs structure, not every word — full facts.json on a
+	// long video can exceed model context (seen on 8.6min footage).
+	factsJSON, err := json.Marshal(compactFacts(f))
 	if err != nil {
 		return nil, fmt.Errorf("plan: marshal facts: %w", err)
 	}
@@ -139,6 +141,61 @@ Facts:
 `)
 	b.Write(factsJSON)
 	return b.String()
+}
+
+// compactFacts strips planner-irrelevant bulk: word-level transcript
+// (captions are timed at render, not plan time), the fine RMS envelope,
+// and safe zones. Keeps everything needed for cut/style decisions.
+func compactFacts(f *facts.Facts) map[string]any {
+	env := f.Audio.Envelope
+	if step := len(env)/120 + 1; len(env) > 120 {
+		down := make([]float64, 0, 120)
+		for i := 0; i < len(env); i += step {
+			down = append(down, env[i])
+		}
+		env = down
+	}
+	return map[string]any{
+		"meta": f.Meta,
+		"transcript": map[string]any{
+			"language":   f.Transcript.Language,
+			"text":       f.Transcript.Text,
+			"word_count": len(f.Transcript.Words),
+		},
+		"voice":    f.Voice,
+		"silences": f.Silences,
+		"takes":    f.Takes,
+		"face": map[string]any{
+			"fps":          f.Face.FPS,
+			"sample_count": len(f.Face.Samples),
+			"coverage":     faceCoverage(f),
+		},
+		"scenes": f.Scenes,
+		"audio": map[string]any{
+			"lufs":         f.Audio.LUFS,
+			"mean_volume":  f.Audio.MeanVolume,
+			"music_detect": f.Audio.MusicDetect,
+			"envelope":     env,
+		},
+	}
+}
+
+// faceCoverage reports the fraction of the video with a confident face.
+func faceCoverage(f *facts.Facts) float64 {
+	if f.Meta.Duration <= 0 || len(f.Face.Samples) == 0 {
+		return 0
+	}
+	var covered float64
+	for _, s := range f.Face.Samples {
+		if s.Confidence > 0.5 {
+			covered += 1.0 / f.Face.FPS
+		}
+	}
+	c := covered / f.Meta.Duration
+	if c > 1 {
+		c = 1
+	}
+	return c
 }
 
 func requestedAspects(p Params) []string {

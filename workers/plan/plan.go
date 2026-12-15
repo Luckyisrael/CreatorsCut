@@ -121,10 +121,39 @@ func pickSegments(f *facts.Facts, maxSegs int) []ir.Segment {
 		out = append(out, s)
 	next:
 	}
+	// Long videos need pacing: no kept segment over maxSegLen. Split at
+	// the deepest internal silence, else midpoint.
+	const maxSegLen = 10.0
+	var paced []ir.Segment
+	for _, s := range out {
+		paced = append(paced, splitLong(s, f.Silences, maxSegLen)...)
+	}
+	out = paced
 	if len(out) > maxSegs {
 		out = out[:maxSegs]
 	}
 	return out
+}
+
+// splitLong recursively splits a segment at the longest internal silence
+// until every piece is <= maxLen (midpoint fallback when no silence fits).
+func splitLong(s ir.Segment, silences []facts.Interval, maxLen float64) []ir.Segment {
+	if s.Out-s.In <= maxLen {
+		return []ir.Segment{s}
+	}
+	best, bestLen := -1.0, -1.0
+	for _, sil := range silences {
+		if sil.Start > s.In+0.5 && sil.End < s.Out-0.5 && sil.End-sil.Start > bestLen {
+			best, bestLen = (sil.Start+sil.End)/2, sil.End-sil.Start
+		}
+	}
+	cut := best
+	if cut < 0 {
+		cut = (s.In + s.Out) / 2
+	}
+	return append(
+		splitLong(ir.Segment{Src: s.Src, In: s.In, Out: cut, Speed: s.Speed, Reason: s.Reason}, silences, maxLen),
+		splitLong(ir.Segment{Src: s.Src, In: cut, Out: s.Out, Speed: s.Speed, Reason: s.Reason}, silences, maxLen)...)
 }
 
 // heroOverlay places one callout at the loudest envelope window, texted
