@@ -33,6 +33,9 @@ func main() {
 		captions = flag.Bool("captions", true, "burn captions when transcript exists")
 		capStyle = flag.String("capstyle", "clean", "caption style id")
 		quality  = flag.String("quality", "preview", "render quality: preview|master")
+		factsIn  = flag.String("facts", "", "existing facts.json — skip ingest+analyze (assumes -in is final media)")
+		planOnly = flag.Bool("planonly", false, "stop after plan.json — skip render+QA")
+		planIn   = flag.String("plan", "", "existing plan.json — skip plan stage")
 		timeout  = flag.Duration("timeout", 2*time.Hour, "overall pipeline timeout")
 	)
 	flag.Parse()
@@ -54,46 +57,82 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
 
-	// 1. INGEST — normalize to mezzanine
-	fmt.Println("[1/4] ingest…")
-	ing := &ingest.Stage{WorkDir: *work}
-	io, err := ing.Run(ctx, *in)
-	if err != nil {
-		fatal(fmt.Errorf("ingest: %w", err))
-	}
-	fmt.Printf("      mezzanine: %s (%.1fs, %dx%d@%.0f)\n",
-		io.Mezzanine, io.Meta.Duration, io.Meta.Width, io.Meta.Height, io.Meta.FPS)
+	var (
+		io  *ingest.Output
+		f   *facts.Facts
+		err error
+	)
+	if *factsIn != "" {
+		fmt.Println("[1-2/4] skipped — loading facts:", *factsIn)
+		io = &ingest.Output{Mezzanine: *in}
+		b, err := os.ReadFile(*factsIn)
+		if err != nil {
+			fatal(fmt.Errorf("read facts: %w", err))
+		}
+		f = &facts.Facts{}
+		if err := json.Unmarshal(b, f); err != nil {
+			fatal(fmt.Errorf("parse facts: %w", err))
+		}
+	} else {
+		// 1. INGEST — normalize to mezzanine
+		fmt.Println("[1/4] ingest…")
+		ing := &ingest.Stage{WorkDir: *work}
+		io, err = ing.Run(ctx, *in)
+		if err != nil {
+			fatal(fmt.Errorf("ingest: %w", err))
+		}
+		fmt.Printf("      mezzanine: %s (%.1fs, %dx%d@%.0f)\n",
+			io.Mezzanine, io.Meta.Duration, io.Meta.Width, io.Meta.Height, io.Meta.FPS)
 
-	// 2. ANALYZE — facts.json
-	fmt.Println("[2/4] analyze…")
-	an := &analyze.Stage{WorkDir: *work}
-	f, err := an.Run(ctx, io.Mezzanine)
-	if err != nil {
-		fatal(fmt.Errorf("analyze: %w", err))
+		// 2. ANALYZE — facts.json
+		fmt.Println("[2/4] analyze…")
+		an := &analyze.Stage{WorkDir: *work}
+		f, err = an.Run(ctx, io.Mezzanine)
+		if err != nil {
+			fatal(fmt.Errorf("analyze: %w", err))
+		}
 	}
 	factsPath := filepath.Join(out, "facts.json")
 	writeJSON(factsPath, f)
 	fmt.Printf("      facts: %d words, %d silences, %d scenes, LUFS %.1f\n",
 		len(f.Transcript.Words), len(f.Silences), len(f.Scenes), f.Audio.LUFS)
 
-	// 3. PLAN — plan.json (LLM if configured, else deterministic baseline)
-	fmt.Println("[3/4] plan…")
-	pp := plan.Params{
-		SrcKey: io.Mezzanine, Aspect: *aspect,
-		CaptionSt: *capStyle, CaptionOn: *captions,
-	}
-	if *aspects != "" {
-		pp.Aspects = strings.Split(*aspects, ",")
-	}
-	doctrine := loadDoctrine()
-	p, err := generatePlan(ctx, f, pp, doctrine)
-	if err != nil {
-		fatal(fmt.Errorf("plan: %w", err))
+	var p *ir.Plan
+	if *planIn != "" {
+		fmt.Println("[3/4] skipped — loading plan:", *planIn)
+		b, err := os.ReadFile(*planIn)
+		if err != nil {
+			fatal(fmt.Errorf("read plan: %w", err))
+		}
+		p = &ir.Plan{}
+		if err := json.Unmarshal(b, p); err != nil {
+			fatal(fmt.Errorf("parse plan: %w", err))
+		}
+	} else {
+		// 3. PLAN — plan.json (LLM if configured, else deterministic baseline)
+		fmt.Println("[3/4] plan…")
+		pp := plan.Params{
+			SrcKey: io.Mezzanine, Aspect: *aspect,
+			CaptionSt: *capStyle, CaptionOn: *captions,
+		}
+		if *aspects != "" {
+			pp.Aspects = strings.Split(*aspects, ",")
+		}
+		doctrine := loadDoctrine()
+		p, err = generatePlan(ctx, f, pp, doctrine)
+		if err != nil {
+			fatal(fmt.Errorf("plan: %w", err))
+		}
 	}
 	planPath := filepath.Join(out, "plan.json")
 	writeJSON(planPath, p)
 	fmt.Printf("      plan v%d: %d segments, captions=%v, overlays=%d\n",
 		p.Meta.Version, len(p.Timeline.Segments), p.Captions != nil, len(p.Overlays))
+
+	if *planOnly {
+		fmt.Println("pipeline complete (plan only)")
+		return
+	}
 
 	// 4. RENDER — preview.mp4 + QA
 	fmt.Println("[4/4] render…")

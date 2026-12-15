@@ -132,7 +132,7 @@ Schema:
  "audio":{"voice_cleanup":true},
  "qa":["av_sync","duration_match"]}
 
-Rules: segments must cover kept speech only (use facts.voice/silences/takes); drop retakes flagged in facts.takes; word timestamps in facts.transcript.words are source seconds; overlay 'at' is output-timeline seconds estimated from segment order; overlay types: hero_text, lower_third, callout, title_card, meme_insert, pip, broll, end_card (text required for all but pip/broll).
+Rules: facts.transcript.chunks are time-anchored (start/end = source seconds, ~8s windows) — use them to find the strongest moments. The source is LONG: your segments must sample the ENTIRE timeline, never just the opening — pick the best lines spread across the whole video. Target a tight reel (~30-90s output unless doctrine says otherwise); every segment in/out is source seconds. Drop retakes flagged in facts.takes and dead air in facts.silences; word timestamps in facts.transcript are source seconds; overlay 'at' is output-timeline seconds estimated from segment order; overlay types: hero_text, lower_third, callout, title_card, meme_insert, pip, broll, end_card (text required for all but pip/broll).
 Requested outputs: `)
 	b.WriteString(strings.Join(requestedAspects(p), ", "))
 	b.WriteString(` — emit one outputs[] entry per requested aspect with correct width/height (9:16=1080x1920, 1:1=1080x1080, 16:9=1920x1080, 4:5=1080x1350).
@@ -159,8 +159,8 @@ func compactFacts(f *facts.Facts) map[string]any {
 		"meta": f.Meta,
 		"transcript": map[string]any{
 			"language":   f.Transcript.Language,
-			"text":       f.Transcript.Text,
 			"word_count": len(f.Transcript.Words),
+			"chunks":     transcriptChunks(f.Transcript.Words),
 		},
 		"voice":    f.Voice,
 		"silences": f.Silences,
@@ -178,6 +178,43 @@ func compactFacts(f *facts.Facts) map[string]any {
 			"envelope":     env,
 		},
 	}
+}
+
+// transcriptChunk is a time-anchored slice of the transcript so the planner
+// can localize content in source seconds without word-level bulk.
+type transcriptChunk struct {
+	Start float64 `json:"start"`
+	End   float64 `json:"end"`
+	Text  string  `json:"text"`
+}
+
+// transcriptChunks groups words into ~8s windows. Without this the planner
+// sees an untimecoded wall of text and cannot map moments to the timeline.
+func transcriptChunks(words []facts.Word) []transcriptChunk {
+	const window = 8.0
+	var chunks []transcriptChunk
+	var cur strings.Builder
+	start, end := -1.0, -1.0
+	flush := func() {
+		if cur.Len() > 0 {
+			chunks = append(chunks, transcriptChunk{Start: start, End: end, Text: strings.TrimSpace(cur.String())})
+			cur.Reset()
+		}
+	}
+	for _, w := range words {
+		if start < 0 {
+			start = w.Start
+		}
+		if w.Start-start >= window {
+			flush()
+			start = w.Start
+		}
+		end = w.End
+		cur.WriteString(w.Text)
+		cur.WriteByte(' ')
+	}
+	flush()
+	return chunks
 }
 
 // faceCoverage reports the fraction of the video with a confident face.
@@ -242,7 +279,7 @@ func (c *LLMConfig) complete(ctx context.Context, prompt string) (string, error)
 	case "openai":
 		body, err = json.Marshal(map[string]any{
 			"model":      c.Model,
-			"max_tokens": 8192,
+			"max_tokens": 32768,
 			"messages": []map[string]string{
 				{"role": "user", "content": prompt},
 			},
