@@ -132,7 +132,7 @@ Schema:
  "audio":{"voice_cleanup":true},
  "qa":["av_sync","duration_match"]}
 
-Rules: facts.transcript.chunks are time-anchored (start/end = source seconds, ~8s windows) — use them to find the strongest moments. The source is LONG: your segments must sample the ENTIRE timeline, never just the opening — pick the best lines spread across the whole video. Target a tight reel (~30-90s output unless doctrine says otherwise); every segment in/out is source seconds. Drop retakes flagged in facts.takes and dead air in facts.silences; word timestamps in facts.transcript are source seconds; overlay 'at' is output-timeline seconds estimated from segment order; overlay types: hero_text, lower_third, callout, title_card, meme_insert, pip, broll, end_card (text required for all but pip/broll).
+Rules: facts.transcript.chunks are time-anchored (start/end = source seconds, ~8s windows) — use them to find the strongest moments. The source is LONG: your segments must sample the ENTIRE timeline, never just the opening — pick the best lines spread across the whole video. Target a tight reel (~30-90s output unless doctrine says otherwise); every segment in/out is source seconds. Drop retakes flagged in facts.takes and dead air in facts.silences; word timestamps in facts.transcript are source seconds; overlay 'at' is output-timeline seconds estimated from segment order; renderable overlay types: hero_text, lower_third, callout, title_card, end_card (text required for all).
 Requested outputs: `)
 	b.WriteString(strings.Join(requestedAspects(p), ", "))
 	b.WriteString(` — emit one outputs[] entry per requested aspect with correct width/height (9:16=1080x1920, 1:1=1080x1080, 16:9=1920x1080, 4:5=1080x1350).

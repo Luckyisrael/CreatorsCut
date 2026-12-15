@@ -3,6 +3,7 @@ package ir
 // Overlay is a timed graphic event. Type selects the renderer; Params carries
 // type-specific options. Text-bearing types require Text.
 type Overlay struct {
+	// At is output-timeline seconds (post-cut), not source time.
 	At     float64        `json:"at"`
 	Type   string         `json:"type"`
 	Text   string         `json:"text,omitempty"`
