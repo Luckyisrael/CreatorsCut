@@ -12,20 +12,33 @@
 
 ## 1. Product concept
 
-A mobile app that turns raw recordings into finished, styled videos — the
-"Claude Code for video editing" experience, productized for non-technical
-creators. The user records or uploads footage; the app transcribes, analyzes,
-proposes an edit plan, renders it, and pings the user when done.
+A mobile app that turns raw recordings into finished, **designed** videos —
+the "Claude Code for video editing" experience, productized for
+non-technical creators. The user records or uploads footage; the app
+understands it, **directs** a video around it, renders it, and pings the
+user when done.
+
+**The product is an AI director, not an auto-editor.** Example.mp4 is the
+reference spec: raw talking-head in, produced video out — alternating face
+and designed cards, PiP so narration never stops, typed text, animated
+demos, drawn charts, a consistent brand world, dense mixed audio. Every
+frame composed on purpose. Trimming footage is the *floor*, not the product.
 
 **Core principle (validated by the Claude/ffmpeg ecosystem):** the LLM is the
-editor's *brain* — it produces structured edit plans and style choices. It never
-touches pixels. Deterministic workers (ffmpeg, whisper, ONNX, renderers) are the
-*hands*. This separation is what makes it reliable, cacheable, debuggable, and
-cheap.
+director's *brain* — it produces semantic plans and compositions. It never
+touches pixels. Deterministic workers (ffmpeg, whisper, ONNX, renderers) are
+the *hands*. This separation is what makes it reliable, cacheable,
+debuggable, and cheap.
 
-**The approval loop is the product.** Fully-auto editing is mediocre. Every job
-shows the user what will happen (cut list, style on sample frames, chapter
-list) before the expensive render. Iterate → re-render → approve.
+**Creative flexibility is non-negotiable.** There is no single "edit style."
+Every video gets its own direction — the model chooses pacing, layout,
+graphic devices, caption spec, and brand treatment per content, constrained
+by skill doctrine and validators, not by a fixed template. Style packs are
+a *vocabulary*, not a straitjacket.
+
+**The approval loop is the product.** Fully-auto editing is mediocre. Every
+job shows the user what will happen (storyboard frames, cut list, style on
+sample frames) before the expensive render. Iterate → re-render → approve.
 
 ---
 
@@ -100,21 +113,41 @@ Each type = a **recipe**: pipeline DAG config + style pack + prompt templates.
                           └─────────────────────────────────────┘
 ```
 
-### Key abstraction: the Edit Plan IR
+### Key abstraction: the Composition IR
 
-Every video type produces the same JSON intermediate representation —
-the "AST for video editing". The LLM writes a *semantic* plan; deterministic
-workers execute it. IR fields reference style-pack IDs, never raw
-presentational values ("hero_text", not "Anton 112px cyan").
+Every video type produces the same JSON intermediate representation — the
+"AST for video direction". The LLM writes a *semantic* plan; deterministic
+workers execute it. IR fields reference style-pack and component IDs, never
+raw presentational values ("hero_text", not "Anton 112px cyan").
+
+**The spine is scenes, not segments.** A video is an ordered list of scenes;
+each scene is one of:
+
+- `footage` — a slice of the user's recording (in/out/speed/transition),
+  optionally with a layout (full-frame, PiP inset, side panel)
+- `card` — a designed graphic scene (typed text, checklist, quote, stat,
+  framework diagram) rendered by the composition engine
+- `composite` — footage + designed layers (PiP head on a card background,
+  keyword labels, demo mockups)
+
+Captions, overlays, audio, and QA hang off the timeline as today. Generated
+types (explainer/sales-from-brief) are the same IR with zero `footage`
+scenes — the spine already supports "no footage exists yet."
+
+`layout` on footage scenes is how "talking head on the right, scripture on
+the left" gets expressed — the composition renderer owns geometry.
 
 ```json
 {
   "meta":    { "type": "talking_head_reel", "brand_kit": "liz_co",
                "outputs": [{"aspect":"9:16","w":1080,"h":1920}] },
-  "timeline":{ "segments": [
-      {"src":"talk.mp4","in":0.8,"out":3.2,"speed":1.0},
-      {"src":"broll/pexels_123.mp4","in":0,"out":4.2,"speed":1.5}
-  ]},
+  "scenes":  [
+      {"kind":"footage","src":"talk.mp4","in":0.8,"out":3.2,"layout":"full"},
+      {"kind":"card","component":"typed_sentence","text":"PRICE MATTERS",
+       "dur":3.0,"audio":"voice_pip"},
+      {"kind":"composite","base":"card:checklist","pip":"face_cutout",
+       "items":["Cutting filler words","Syncing the sound"]}
+  ],
   "captions":{ "style":"terminal", "mode":"word_by_word" },
   "overlays": [ {"at":6.78,"type":"hero_text","text":"PRICE MATTERS",
                  "style":"terminal.decode"} ],
@@ -124,8 +157,9 @@ presentational values ("hero_text", not "Anton 112px cyan").
 }
 ```
 
-Generated types (explainer/sales) replace `timeline` with a `scenes` array —
-same idea, different spine. Add it when Phase 4 arrives; don't over-design now.
+The old `timeline.segments` shape maps 1:1 onto `scenes[kind=footage]` —
+migration is mechanical, and footage-only plans remain valid (a video that
+is pure talking-head with no cards is a legitimate direction, not a failure).
 
 ### Engine rules (non-negotiable)
 
@@ -140,6 +174,21 @@ same idea, different spine. Add it when Phase 4 arrives; don't over-design now.
    IR + different style = different video, zero re-planning.
 4. **Facts are human-inspectable.** Analysis output doubles as the approval
    screen's evidence ("3 retakes found, 6.2s dead air, face at 34% height").
+5. **Every frame is composed.** A video is a sequence of *scenes* — footage,
+   cards, composites — never "footage with stickers." If a frame isn't a
+   deliberate composition choice, the director didn't do its job.
+6. **Graphics must add information.** A card demonstrates, lists, proves, or
+   draws what the line says — it never merely repeats the words. Repeating
+   speech as text is the #1 "AI-generated" tell.
+7. **The face stays clean.** No karaoke captions over the speaker. Captions
+   on talking-head are sparse keyword labels or move to designed cards;
+   face safe-zones are enforced by validators, not taste.
+8. **One brand world per video.** Palette, type roles, card style, PiP
+   treatment are chosen once (by the director, from the style vocabulary)
+   and reused relentlessly — consistency is what reads as "designed."
+9. **Sound is half the picture.** Music bed under everything, voice never
+   dead-quiet, dense mastered audio (target ~−14 LUFS). Silence is a
+   creative choice the director makes, not an accident of the recording.
 
 ### Tool stack (decided)
 
@@ -167,12 +216,19 @@ same idea, different spine. Add it when Phase 4 arrives; don't over-design now.
 - Validators — JSON Schema + feasibility checks on every plan (deterministic, free)
 
 **Render**
-- ffmpeg filtergraphs — footage edits: cuts, concat, color, loudnorm, ASS
-  captions, overlays, audio ducking (~80% of output)
-- HyperFrames — motion-graphics renderer (HTML/GSAP → deterministic MP4);
-  chosen over Remotion because the whole caption/style system is built on it
-- Style compiler (extends embedded-captions) — plan.json + style pack →
-  composition + caption data; the "looks" engine
+- HyperFrames (headless Chrome) — **primary renderer for designed output**:
+  scene compositions, cards, PiP, typed text, charts, transitions. The LLM
+  direction becomes an HTML/JS composition; Chrome renders frames
+  deterministically to MP4. This is the layer that was missing — ffmpeg-only
+  output is the auto-editor, not the product.
+- ffmpeg filtergraphs — footage conform + finishing: per-scene trims,
+  speed, concat, color/grade, loudnorm, ASS captions where the composition
+  delegates them, audio ducking/mix, final mux of Chrome video + processed
+  audio
+- Style compiler — plan/scene IR + style pack → composition spec (component
+  choices, timing, brand tokens); the "looks" engine
+- Component registry — hyperframes-registry blocks (cards, charts, typed
+  text, PiP frames, checklists) become the catalog the director draws from
 
 **QA**
 - Automated checks (ffmpeg/ffprobe) — A/V sync, duration, black frames,
@@ -192,13 +248,24 @@ if Chrome rendering bottlenecks).
 ### Pipeline shape
 
 ```
-footage → analysis workers → FACTS → LLM + skill pack → EDIT PLAN (IR)
-        → validators (schema + feasibility) → approval gate → renderer → MP4
+footage → analysis workers → FACTS → LLM direction + skill packs
+        → COMPOSITION IR (scenes + captions + overlays + audio)
+        → validators (schema + feasibility + craft rules) → approval gate
+        → style compiler → composition spec → render (Chrome scenes +
+          ffmpeg conform/audio) → QA → MP4
 ```
 
+Two render paths share the IR:
+- **Designed path** (default): composition engine draws every scene —
+  footage scenes become video layers inside the composition, cards/PiP/
+  charts are components. Chrome renders the picture; ffmpeg finishes audio.
+- **Footage path** (fallback/fast preview): ffmpeg trims + captions only —
+  used for preview-tier renders in the approval loop and for plans the
+  director marks `render_hint: footage_only`.
+
 Validators must catch what users complained about in the wild: captions
-covering faces, overlays leaving frame, A/V drift — deterministic checks,
-not model judgment.
+covering faces, overlays leaving frame, A/V drift, graphics repeating
+speech verbatim — deterministic checks, not model judgment.
 
 ### The skill/harness system ("Claude Code for video")
 
@@ -221,14 +288,19 @@ skill packs. heygen-com/hyperframes alone ships 55 skills / ~20M installs.
 A SKILL.md *is* our skill-pack format — markdown doctrine + rules + scripts.
 
 Three ingestion modes:
-1. **Plan-time injection** — relevant skill doctrine enters the LLM context
-   when it writes plans/compositions (motion-doctrine, captions-overlay,
-   seam-craft teach the judgment rules that prevent bad output).
+1. **Direction-time injection** — relevant skill doctrine enters the LLM
+   context when it writes compositions (motion-doctrine, captions-overlay,
+   seam-craft, cut-the-curve teach the judgment rules that prevent bad
+   output). **Status: designed but NOT yet wired** — today only our own
+   `skills/ours/*/SKILL.md` reaches the planner; the craft-doctrine skills
+   must be vendored into `skills/` and selected per video type.
 2. **Worker-stage skills** — skills wrapping deterministic scripts
    (embedded-captions: matte/transcribe/compilers/gates) become pipeline
    stages directly. Proven end-to-end on Test.mp4.
 3. **Component registry** — hyperframes-registry's ~450 blocks become the
-   overlay/motion catalog the style compiler draws from.
+   card/overlay/motion catalog the style compiler draws from. **This is the
+   "million ways" mechanism**: new looks = new components + doctrine, zero
+   pipeline code.
 
 Local inventory: 28 skills in `~/.config/devin/skills` (21 core + 6 new
 craft-doctrine: motion-doctrine, cut-the-curve, seam-craft, oversized-cursor,
@@ -304,6 +376,12 @@ Product lessons:
   engine must classify and treat them differently (no face track needed,
   different caption placement, lower cut density).
 
+Craft standards absorbed from this teardown (now engine rules 5–9):
+face stays clean (keyword labels, not karaoke captions) · every cut adds
+information (card/PiP/demo/B-roll, never decoration) · one brand kit reused
+ruthlessly · music bed + dense audio master · storyboard/approval with
+timestamped frames before render.
+
 ## 7. Research findings that shape the plan
 
 From ghost-editor (most mature open-source equivalent) and the Claude-video
@@ -336,22 +414,38 @@ ecosystem:
 - [ ] Define the job/worker contract (stage interfaces, artifact passing)
 - [ ] Choose render strategy per output type (ffmpeg-only vs headless-Chrome)
 
-### Phase 1 — Talking-head reel, end to end (the flagship)
+### Phase 1 — AI-directed talking-head reel (the flagship)
 Input: phone footage (in-app record or upload)
-Pipeline: ingest → transcode → transcribe → silence/retake analysis → face
-track → LLM edit plan (cut list + caption style + hero moments + music) →
-approval gate → render 9:16 (+1:1, 16:9 variants) → push → on-device preview
+Pipeline: ingest → transcode → transcribe → silence/retake/face analysis →
+LLM **direction** (composition: footage scenes + designed cards + PiP +
+brand kit + caption spec + music) → approval gate (storyboard frames) →
+composition render → QA → 9:16 (+1:1, 16:9) → push → preview
+
+**Revised scope (post-Example.mp4 teardown):** Phase 1 is no longer "trim +
+captions." The flagship output must look *directed* — at least one designed
+scene type (card/PiP/composite) per video, sparse captions, music bed. The
+ffmpeg-only path remains as preview tier and footage-only fallback.
+
+Done (engine substrate — verified on real footage):
+- [x] Ingest/analyze/plan/render pipeline, whisper+VAD+face+retakes
+- [x] LLM planner w/ env profiles + validators + baseline fallback
+- [x] ffmpeg renderer: cuts, captions, text overlays, multi-output, QA
+- [x] Job API: uploads, review payload, approve/reject, notify seam
+
+Remaining — direction & composition:
+- [ ] Composition IR v2 (`scenes` spine: footage/card/composite kinds)
+- [ ] Direction stage: LLM writes scene compositions, not just segments —
+      inject craft-doctrine skills (motion-doctrine, captions-overlay,
+      seam-craft, cut-the-curve) vendored into `skills/`
+- [ ] Composition renderer (headless Chrome / HyperFrames path): scene
+      components (cards, typed text, PiP, checklist, quote, stat), brand
+      tokens, deterministic frame render → MP4
+- [ ] Style compiler: IR + style pack → component/timing spec
+- [ ] Music bed + SFX assets (licensed library) + dense audio master
+- [ ] Sparse/keyword caption mode (face stays clean)
+- [ ] Storyboard preview frames for approval (per-scene thumbnails)
 - [ ] In-app camera capture (consistent framing, clean audio guidance)
-- [ ] Upload pipeline (chunked, resumable, background)
-- [ ] Transcription service (whisper sidecar, word timestamps)
-- [ ] Analysis workers: VAD/silence, retake detection, face tracking,
-      segment classifier (face-cam vs screen-rec vs motion-gfx via motion
-      score + face presence + cut density — learned from Example.mp4)
-- [ ] LLM edit-plan stage + plan schema + validators
-- [ ] Approval UI: cut list, style picker, sample frames
-- [ ] Renderer v1: captions (style catalog) + cuts + music bed + loudnorm
-- [ ] Push notifications + job status
-- [ ] On-device preview player
+- [ ] Push notifications + on-device preview player (Flutter — deferred)
 
 ### Phase 2 — Productization layer
 - [ ] Brand kits (fonts/colors/logo → applied to all styles)
@@ -379,8 +473,8 @@ approval gate → render 9:16 (+1:1, 16:9 variants) → push → on-device previ
 - [ ] Scene planner → asset resolution (stock APIs, motion-graphics
       components, diagrams, brand kit)
 - [ ] TTS voiceover stage + music bed
-- [ ] Renderer v2: HTML→video motion graphics at scale
-      (evaluate self-host vs managed render)
+- [ ] Scale the composition renderer (self-host Chrome farm vs managed
+      render service — decided in Phase 1, revisit at volume)
 - [ ] Recipe: `explainer`, `product_promo`, `ad`
 
 ### Phase 5 — Fun / highlight detection + marketplace
