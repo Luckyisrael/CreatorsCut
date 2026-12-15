@@ -10,11 +10,13 @@ import (
 	"path/filepath"
 
 	"creatorscut/internal/api"
+	"creatorscut/internal/config"
 	"creatorscut/internal/jobs"
 	"creatorscut/internal/store"
 )
 
 func main() {
+	config.LoadDotEnv(".env")
 	var (
 		addr   = flag.String("addr", ":8080", "listen address")
 		data   = flag.String("data", "./data", "data dir for store + artifacts")

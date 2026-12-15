@@ -24,24 +24,57 @@ type LLMConfig struct {
 	Timeout time.Duration
 }
 
-// FromEnv reads LLM_* env vars. Returns nil config when no key is set.
+// llmProfile presets provider endpoints/models so switching is one env var.
+type llmProfile struct {
+	baseURL string
+	keyEnv  string
+	model   string
+}
+
+var llmProfiles = map[string]llmProfile{
+	"openrouter": {baseURL: "https://openrouter.ai/api", keyEnv: "OPENROUTER_API_KEY", model: "meta/muse-ember-1.1:free"},
+	"groq":       {baseURL: "https://api.groq.com/openai", keyEnv: "GROQ_API_KEY", model: "openai/gpt-oss-120b"},
+}
+
+// FromEnv resolves LLM config. LLM_PROFILE picks a preset; LLM_API_KEY,
+// LLM_BASE_URL, LLM_MODEL always override. Returns nil when no key exists.
 func FromEnv() *LLMConfig {
-	key := os.Getenv("LLM_API_KEY")
+	profile := llmProfiles[os.Getenv("LLM_PROFILE")]
+	key := firstEnv("LLM_API_KEY", profile.keyEnv)
 	if key == "" {
 		return nil
 	}
+	base := os.Getenv("LLM_BASE_URL")
+	if base == "" {
+		base = profile.baseURL
+	}
+	model := os.Getenv("LLM_MODEL")
+	if model == "" {
+		model = profile.model
+	}
 	style := os.Getenv("LLM_STYLE")
 	if style == "" {
-		style = "anthropic"
+		style = "openai" // both presets are chat-completions APIs
 	}
-	timeout := 120 * time.Second
 	return &LLMConfig{
-		BaseURL: strings.TrimRight(os.Getenv("LLM_BASE_URL"), "/"),
+		BaseURL: strings.TrimRight(base, "/"),
 		APIKey:  key,
-		Model:   os.Getenv("LLM_MODEL"),
+		Model:   model,
 		Style:   style,
-		Timeout: timeout,
+		Timeout: 120 * time.Second,
 	}
+}
+
+func firstEnv(keys ...string) string {
+	for _, k := range keys {
+		if k == "" {
+			continue
+		}
+		if v := os.Getenv(k); v != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 // Generate asks the LLM for an edit plan, validates it, and retries once
@@ -65,10 +98,10 @@ func (c *LLMConfig) Generate(ctx context.Context, f *facts.Facts, p Params, doct
 			err = plan.Validate()
 		}
 		if err == nil {
+			// Phase 1 is single-source: normalize src to the mezzanine
+			// key regardless of what the model guessed.
 			for i := range plan.Timeline.Segments {
-				if plan.Timeline.Segments[i].Src == "" {
-					plan.Timeline.Segments[i].Src = p.SrcKey
-				}
+				plan.Timeline.Segments[i].Src = p.SrcKey
 			}
 			return plan, nil
 		}
@@ -143,7 +176,8 @@ func (c *LLMConfig) complete(ctx context.Context, prompt string) (string, error)
 	switch c.Style {
 	case "openai":
 		body, err = json.Marshal(map[string]any{
-			"model": c.Model,
+			"model":      c.Model,
+			"max_tokens": 8192,
 			"messages": []map[string]string{
 				{"role": "user", "content": prompt},
 			},

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"creatorscut/internal/config"
 	"creatorscut/pkg/facts"
 	"creatorscut/pkg/ir"
 	"creatorscut/workers/analyze"
@@ -21,6 +22,7 @@ import (
 )
 
 func main() {
+	config.LoadDotEnv(".env")
 	var (
 		in      = flag.String("in", "", "input video path (required)")
 		work    = flag.String("work", "", "work directory for intermediates (required)")
