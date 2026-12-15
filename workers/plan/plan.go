@@ -1,0 +1,162 @@
+// Package plan builds Edit Plans. Phase 1 ships a deterministic baseline
+// planner that turns facts.Facts into a valid ir.Plan without an LLM —
+// the product's quality floor. The LLM planner slots in behind the same
+// signature once keys/providers are configured.
+package plan
+
+import (
+	"fmt"
+	"strings"
+
+	"creatorscut/pkg/facts"
+	"creatorscut/pkg/ir"
+)
+
+// Params controls baseline planning decisions.
+type Params struct {
+	SrcKey    string // artifact key for the mezzanine
+	Aspect    string // "9:16" | "1:1" | "16:9"
+	CaptionSt string // caption style id, e.g. "terminal"
+	CaptionOn bool
+	MaxSegs   int // safety cap on output segments
+}
+
+var outputDims = map[string][2]int{
+	"9:16": {1080, 1920},
+	"1:1":  {1080, 1080},
+	"16:9": {1920, 1080},
+	"4:5":  {1080, 1350},
+}
+
+// Baseline produces a plan: keep voice, drop dead air > maxSilence,
+// merge short gaps, caption the transcript, one hero callout at the
+// highest-energy moment.
+func Baseline(f *facts.Facts, p Params) (*ir.Plan, error) {
+	if f == nil || f.Meta.Duration <= 0 {
+		return nil, fmt.Errorf("plan: invalid facts")
+	}
+	segs := pickSegments(f, p.MaxSegs)
+	if len(segs) == 0 {
+		return nil, fmt.Errorf("plan: no usable segments in facts")
+	}
+	for i := range segs {
+		segs[i].Src = p.SrcKey
+	}
+
+	dims, ok := outputDims[p.Aspect]
+	if !ok {
+		return nil, fmt.Errorf("plan: unknown aspect %q", p.Aspect)
+	}
+
+	plan := &ir.Plan{
+		Meta: ir.Meta{
+			Type:    "talking_head_reel",
+			Version: 1,
+			Outputs: []ir.Output{{Aspect: p.Aspect, Width: dims[0], Height: dims[1]}},
+		},
+		Timeline: ir.Timeline{Segments: segs},
+		Audio:    &ir.Audio{VoiceCleanup: true},
+		QA:       []string{"av_sync", "duration_match", "safe_area"},
+	}
+	if p.CaptionOn && len(f.Transcript.Words) > 0 {
+		style := p.CaptionSt
+		if style == "" {
+			style = "clean"
+		}
+		plan.Captions = &ir.Captions{Style: style, Mode: "word_by_word"}
+	}
+	if ov := heroOverlay(f, segs); ov != nil {
+		plan.Overlays = []ir.Overlay{*ov}
+	}
+	if err := plan.Validate(); err != nil {
+		return nil, fmt.Errorf("baseline plan failed validation: %w", err)
+	}
+	return plan, nil
+}
+
+// pickSegments converts voice intervals into timeline segments, dropping
+// silences longer than 1.2s and merging gaps under 0.3s.
+func pickSegments(f *facts.Facts, maxSegs int) []ir.Segment {
+	const dropSilence = 1.2
+	const mergeGap = 0.3
+	if maxSegs <= 0 {
+		maxSegs = 200
+	}
+
+	var segs []ir.Segment
+	for _, v := range f.Voice {
+		if v.End-v.Start < 0.25 { // drop blips
+			continue
+		}
+		if len(segs) > 0 && v.Start-segs[len(segs)-1].Out <= mergeGap {
+			segs[len(segs)-1].Out = v.End
+			continue
+		}
+		segs = append(segs, ir.Segment{
+			Src: "", // filled by caller via SrcKey
+			In:  v.Start, Out: v.End, Speed: 1.0,
+			Reason: "voice",
+		})
+	}
+	// Split any segment that swallows a long silence.
+	var out []ir.Segment
+	for _, s := range segs {
+		for _, sil := range f.Silences {
+			if sil.End-sil.Start > dropSilence && sil.Start > s.In+0.2 && sil.End < s.Out-0.2 {
+				out = append(out,
+					ir.Segment{Src: s.Src, In: s.In, Out: sil.Start, Speed: 1.0, Reason: "voice"},
+					ir.Segment{Src: s.Src, In: sil.End, Out: s.Out, Speed: 1.0, Reason: "voice"})
+				goto next
+			}
+		}
+		out = append(out, s)
+	next:
+	}
+	if len(out) > maxSegs {
+		out = out[:maxSegs]
+	}
+	return out
+}
+
+// heroOverlay places one callout at the loudest envelope window, texted
+// from the transcript sentence covering that moment (fallback: first
+// sentence). Nil when no transcript exists.
+func heroOverlay(f *facts.Facts, segs []ir.Segment) *ir.Overlay {
+	if len(f.Transcript.Words) == 0 || len(f.Audio.Envelope) == 0 {
+		return nil
+	}
+	// Map envelope index → time (0.5s windows from audio.go).
+	peak, peakIdx := -1e9, 0
+	for i, v := range f.Audio.Envelope {
+		if v > peak {
+			peak, peakIdx = v, i
+		}
+	}
+	at := float64(peakIdx) * 0.5
+	text := sentenceAt(f.Transcript.Words, at)
+	if text == "" {
+		return nil
+	}
+	return &ir.Overlay{
+		At: at, Type: ir.OverlayCallout, Text: truncate(text, 60),
+		Style: "hero.pop", Dur: 1.6, Track: 1,
+	}
+}
+
+func sentenceAt(words []facts.Word, t float64) string {
+	var b strings.Builder
+	for _, w := range words {
+		if w.Start <= t && w.End >= t-0.5 {
+			b.WriteString(w.Text)
+			b.WriteByte(' ')
+		}
+	}
+	return strings.TrimSpace(b.String())
+}
+
+func truncate(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n-1] + "…"
+}

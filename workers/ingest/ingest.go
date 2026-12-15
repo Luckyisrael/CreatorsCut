@@ -68,6 +68,9 @@ func needsNormalize(p *media.Probe) bool {
 }
 
 func (s *Stage) normalize(ctx context.Context, src string, p *media.Probe) (string, error) {
+	if err := os.MkdirAll(s.WorkDir, 0o755); err != nil {
+		return "", fmt.Errorf("ingest workdir: %w", err)
+	}
 	dst := filepath.Join(s.WorkDir, "mezzanine.mp4")
 	vf := "scale='min(1920,iw)':-2,fps=30,format=yuv420p"
 	args := []string{

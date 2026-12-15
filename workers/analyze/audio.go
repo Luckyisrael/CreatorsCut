@@ -15,13 +15,8 @@ import (
 func ffmpegBin() string { return media.FFmpegBin() }
 
 // analyzeAudio fills Silences, Voice (speech proxy = non-silence), and
-// AudioFacts (LUFS, mean volume, RMS envelope) using ffmpeg filters.
-func (s *Stage) analyzeAudio(ctx context.Context, src string, f *facts.Facts) error {
-	wav, err := s.audioWAV(ctx, src)
-	if err != nil {
-		return err
-	}
-
+// AudioFacts (LUFS, mean volume, RMS envelope) from a 16kHz WAV.
+func (s *Stage) analyzeAudio(ctx context.Context, wav string, f *facts.Facts) error {
 	silences, err := detectSilences(ctx, wav, s.thresholds)
 	if err != nil {
 		return err

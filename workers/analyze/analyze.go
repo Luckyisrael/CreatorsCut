@@ -45,7 +45,15 @@ func (s *Stage) Run(ctx context.Context, src string) (*facts.Facts, error) {
 	}
 
 	if probe.HasAudio {
-		if err := s.analyzeAudio(ctx, src, f); err != nil {
+		wav, err := s.audioWAV(ctx, src)
+		if err != nil {
+			return nil, err
+		}
+		defer os.Remove(wav) // intermediate; downstream workers re-extract if needed
+		if err := s.analyzeAudio(ctx, wav, f); err != nil {
+			return nil, err
+		}
+		if err := s.transcribe(ctx, wav, f); err != nil {
 			return nil, err
 		}
 	} else {

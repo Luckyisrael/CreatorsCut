@@ -1,0 +1,133 @@
+// Package render turns a validated ir.Plan + facts into an MP4 via a
+// single ffmpeg filtergraph: trim/concat segments, burn ASS captions and
+// overlays, loudness-normalize, scale/pad to the output aspect.
+package render
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"creatorscut/pkg/facts"
+	"creatorscut/pkg/ir"
+	"creatorscut/pkg/media"
+)
+
+// Stage renders plan against mezzanine src into dst.
+type Stage struct {
+	WorkDir string
+}
+
+// timeMapFn maps a source-time to output-timeline time through the plan's
+// segments. Returns ok=false when t falls outside all segments.
+type timeMapFn func(srcT float64) (float64, bool)
+
+// segmentMap builds the source→output clock mapping for a plan.
+func segmentMap(p *ir.Plan) timeMapFn {
+	type span struct {
+		srcIn, srcOut, outT, speed float64
+	}
+	var spans []span
+	outT := 0.0
+	for _, s := range p.Timeline.Segments {
+		sp := span{srcIn: s.In, srcOut: s.Out, outT: outT, speed: s.Speed}
+		if sp.speed == 0 {
+			sp.speed = 1
+		}
+		spans = append(spans, sp)
+		outT += (s.Out - s.In) / sp.speed
+	}
+	return func(t float64) (float64, bool) {
+		for _, sp := range spans {
+			if t >= sp.srcIn && t <= sp.srcOut {
+				return sp.outT + (t-sp.srcIn)/sp.speed, true
+			}
+		}
+		return 0, false
+	}
+}
+
+// Run executes the render. plan must already pass Validate().
+func (s *Stage) Run(ctx context.Context, src string, p *ir.Plan, f *facts.Facts, dst string) error {
+	if err := p.Validate(); err != nil {
+		return fmt.Errorf("render: invalid plan: %w", err)
+	}
+	if len(p.Meta.Outputs) == 0 {
+		return fmt.Errorf("render: plan has no outputs")
+	}
+	out := p.Meta.Outputs[0] // Phase 1: first output only
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(s.WorkDir, 0o755); err != nil {
+		return err
+	}
+
+	assPath := filepath.Join(s.WorkDir, "captions.ass")
+	ass, err := buildASS(p, f, segmentMap(p))
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(assPath, []byte(ass), 0o644); err != nil {
+		return err
+	}
+
+	vf, af := buildGraph(p, out, assPath)
+	args := []string{"-y", "-i", src, "-filter_complex", vf + ";" + af,
+		"-map", "[vout]", "-map", "[aout]",
+		"-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+		"-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", dst}
+	if err := media.RunFFmpeg(ctx, args...); err != nil {
+		return fmt.Errorf("render ffmpeg: %w", err)
+	}
+	if _, err := os.Stat(dst); err != nil {
+		return fmt.Errorf("render: output missing: %w", err)
+	}
+	return nil
+}
+
+// buildGraph produces the filter_complex string. Video: per-segment
+// trim+setpts → concat → ass burn → scale/pad. Audio: same trims →
+// concat → loudnorm.
+func buildGraph(p *ir.Plan, out ir.Output, assPath string) (string, string) {
+	var vparts, aparts []string
+	for i, s := range p.Timeline.Segments {
+		vparts = append(vparts, fmt.Sprintf(
+			"[0:v]trim=start=%s:end=%s,setpts=PTS-STARTPTS[v%d]",
+			fnum(s.In), fnum(s.Out), i))
+		aparts = append(aparts, fmt.Sprintf(
+			"[0:a]atrim=start=%s:end=%s,asetpts=PTS-STARTPTS[a%d]",
+			fnum(s.In), fnum(s.Out), i))
+	}
+	concatIn := func(prefix string) string {
+		var refs []string
+		for i := range p.Timeline.Segments {
+			refs = append(refs, fmt.Sprintf("[%s%d]", prefix, i))
+		}
+		return strings.Join(refs, "")
+	}
+	vchain := concatIn("v")
+	achain := concatIn("a")
+	n := len(p.Timeline.Segments)
+
+	vf := strings.Join(vparts, ";") + ";" +
+		fmt.Sprintf("%s concat=n=%d:v=1:a=0 [vcat];", vchain, n) +
+		fmt.Sprintf("[vcat]ass='%s'", escapeFilterPath(assPath)) +
+		fmt.Sprintf(",scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(ow-iw)/2:(oh-ih)/2,setsar=1[vout]",
+			out.Width, out.Height, out.Width, out.Height)
+
+	af := strings.Join(aparts, ";") + ";" +
+		fmt.Sprintf("%s concat=n=%d:v=0:a=1 [acat];", achain, n) +
+		"[acat]loudnorm=I=-16:TP=-1.5:LRA=11[aout]"
+	return vf, af
+}
+
+func fnum(f float64) string { return strconv.FormatFloat(f, 'f', 3, 64) }
+
+// escapeFilterPath quotes a path for use inside a filtergraph option.
+func escapeFilterPath(p string) string {
+	return strings.ReplaceAll(p, "'", "\\'")
+}
