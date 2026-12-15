@@ -56,6 +56,11 @@ func (s *Stage) Run(ctx context.Context, src string) (*facts.Facts, error) {
 		if err := s.transcribe(ctx, wav, f); err != nil {
 			return nil, err
 		}
+		if err := s.runSidecar(ctx, src, wav, f); err != nil {
+			return nil, err
+		}
+		f.Voice = mergeIntervals(f.Voice, wordsToVoice(f.Transcript.Words))
+		f.Takes = detectTakes(f)
 	} else {
 		f.Meta.HasMotion = true
 	}

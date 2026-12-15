@@ -1,0 +1,121 @@
+package plan
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"creatorscut/pkg/facts"
+	"creatorscut/pkg/ir"
+)
+
+func testFacts() *facts.Facts {
+	return &facts.Facts{
+		Meta: facts.Meta{Duration: 10, FPS: 30, Width: 720, Height: 1280, HasAudio: true},
+		Transcript: facts.Transcript{Words: []facts.Word{
+			{Text: "hello", Start: 0.5, End: 0.9},
+			{Text: "world", Start: 0.9, End: 1.4},
+		}},
+		Voice: []facts.Interval{{Start: 0.4, End: 9.5}},
+	}
+}
+
+func testParams() Params {
+	return Params{SrcKey: "mezz.mp4", Aspect: "9:16", CaptionSt: "clean", CaptionOn: true}
+}
+
+func goodPlanJSON() string {
+	return `{"meta":{"type":"talking_head_reel","version":1,"outputs":[{"aspect":"9:16","width":1080,"height":1920}]},"timeline":{"segments":[{"src":"mezz.mp4","in":0.4,"out":9.5,"speed":1.0,"reason":"voice"}]},"captions":{"style":"clean","mode":"word_by_word"},"audio":{"voice_cleanup":true}}`
+}
+
+func anthropicServer(t *testing.T, replies ...string) *httptest.Server {
+	t.Helper()
+	i := 0
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if i < len(replies) {
+			text := replies[i]
+			i++
+			json.NewEncoder(w).Encode(map[string]any{
+				"content": []map[string]string{{"text": text}},
+			})
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]any{
+			"content": []map[string]string{{"text": goodPlanJSON()}},
+		})
+	}))
+}
+
+func TestLLMGenerateAnthropic(t *testing.T) {
+	srv := anthropicServer(t)
+	defer srv.Close()
+	cfg := &LLMConfig{BaseURL: srv.URL, APIKey: "k", Model: "m", Style: "anthropic"}
+	p, err := cfg.Generate(context.Background(), testFacts(), testParams(), "doctrine")
+	if err != nil {
+		t.Fatalf("generate: %v", err)
+	}
+	if err := p.Validate(); err != nil {
+		t.Fatalf("plan invalid: %v", err)
+	}
+	if len(p.Timeline.Segments) != 1 {
+		t.Fatalf("expected 1 segment, got %d", len(p.Timeline.Segments))
+	}
+}
+
+func TestLLMRetriesOnBadJSON(t *testing.T) {
+	srv := anthropicServer(t, "not json at all", "```json\n"+goodPlanJSON()+"\n```")
+	defer srv.Close()
+	cfg := &LLMConfig{BaseURL: srv.URL, APIKey: "k", Model: "m", Style: "anthropic"}
+	p, err := cfg.Generate(context.Background(), testFacts(), testParams(), "")
+	if err != nil {
+		t.Fatalf("generate after retry: %v", err)
+	}
+	if p.Meta.Type != "talking_head_reel" {
+		t.Fatalf("bad plan type %q", p.Meta.Type)
+	}
+}
+
+func TestLLMOpenAIStyle(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{
+			"choices": []map[string]any{
+				{"message": map[string]string{"content": goodPlanJSON()}},
+			},
+		})
+	}))
+	defer srv.Close()
+	cfg := &LLMConfig{BaseURL: srv.URL, APIKey: "k", Model: "m", Style: "openai"}
+	p, err := cfg.Generate(context.Background(), testFacts(), testParams(), "")
+	if err != nil {
+		t.Fatalf("openai generate: %v", err)
+	}
+	if p.Captions == nil {
+		t.Fatal("expected captions in plan")
+	}
+}
+
+func TestParsePlanStripsFences(t *testing.T) {
+	p, err := parsePlan("Here is the plan:\n```json\n" + goodPlanJSON() + "\n```\nDone.")
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if p.Meta.Version != 1 {
+		t.Fatalf("bad parse: %+v", p.Meta)
+	}
+}
+
+func TestBaselineStillWorks(t *testing.T) {
+	f := testFacts()
+	f.Voice = []facts.Interval{{Start: 0.4, End: 9.5}}
+	f.Audio.Envelope = []float64{0.1, 0.5, 0.9}
+	p, err := Baseline(f, testParams())
+	if err != nil {
+		t.Fatalf("baseline: %v", err)
+	}
+	if p.Meta.Type != "talking_head_reel" {
+		t.Fatal("baseline type wrong")
+	}
+	_ = ir.Plan{} // keep ir import if unused elsewhere
+}

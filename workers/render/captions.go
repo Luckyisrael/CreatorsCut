@@ -67,11 +67,11 @@ func wordCues(words []facts.Word) []cue {
 // Hero style for callouts. All times already mapped to output timeline.
 func buildASS(plan *ir.Plan, facts *facts.Facts, timeMap func(float64) (float64, bool)) (string, error) {
 	var b strings.Builder
-	b.WriteString("[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\n\n")
-	b.WriteString("[V4+ Styles]\n")
-	b.WriteString("Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n")
-	b.WriteString("Style: Default,DejaVu Sans,58,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,3,0,2,60,60,180,1\n")
-	b.WriteString("Style: Hero,DejaVu Sans,72,&H0000FFFF,&H000000FF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,4,0,8,60,60,420,1\n\n")
+	capID := "clean"
+	if plan.Captions != nil && plan.Captions.Style != "" {
+		capID = plan.Captions.Style
+	}
+	b.WriteString(assHeader(capID))
 
 	b.WriteString("[Events]\n")
 	b.WriteString("Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")

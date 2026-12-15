@@ -11,23 +11,22 @@ import (
 	"creatorscut/pkg/facts"
 )
 
-// analyzeScenes detects hard cuts and scores per-segment motion. Cut times
-// come from ffmpeg's scene-score select filter; motion is the mean luma
-// delta between consecutive downscaled frames (tblend difference →
-// signalstats YAVG). Classification into face_cam/screen_rec/etc. lands
-// once face-track and transcript workers feed in — for now segments are
-// typed "mixed" with a real motion score.
+// analyzeScenes detects hard cuts, scores motion per frame, then labels
+// each segment. Per-frame luma deltas (tblend difference → signalstats
+// YAVG at 2fps) are bucketed into scene segments for a real per-segment
+// motion score. Type stays "mixed" until face-track/VAD workers feed the
+// classifier their signals.
 func (s *Stage) analyzeScenes(ctx context.Context, src string, f *facts.Facts) error {
 	cuts, err := detectCuts(ctx, src, 0.35)
 	if err != nil {
 		return err
 	}
-	motion, err := motionScore(ctx, src)
+	frames, err := motionFrames(ctx, src)
 	if err != nil {
 		return err
 	}
-	f.Scenes = buildScenes(cuts, motion, f.Meta.Duration)
-	f.Meta.HasMotion = motion > 0
+	f.Scenes = classifyScenes(cuts, frames, f.Face.Samples, f.Meta.Duration)
+	f.Meta.HasMotion = avgMotion(f.Scenes) > 1.0
 	return nil
 }
 
@@ -56,46 +55,96 @@ func detectCuts(ctx context.Context, src string, threshold float64) ([]float64, 
 	return cuts, nil
 }
 
-// motionScore returns mean inter-frame luma difference (0-255 scale) —
-// a cheap busyness metric for segment classification.
-var reYAVG = regexp.MustCompile(`YAVG=([\d.]+)`)
+// motionFrame is one sampled luma-delta measurement.
+type motionFrame struct {
+	T   float64
+	YAVG float64
+}
 
-func motionScore(ctx context.Context, src string) (float64, error) {
-	// 2fps, tiny frames: cheap and plenty for a busyness metric.
+var (
+	reFramePts = regexp.MustCompile(`pts_time:([\d.]+)`)
+	reYAVG     = regexp.MustCompile(`YAVG=([\d.]+)`)
+)
+
+// motionFrames samples inter-frame luma difference at 2fps on tiny frames.
+func motionFrames(ctx context.Context, src string) ([]motionFrame, error) {
 	vf := "fps=2,scale=160:90,tblend=all_mode=difference,signalstats,metadata=mode=print"
 	cmd := exec.CommandContext(ctx, ffmpegBin(), "-hide_banner", "-i", src,
 		"-vf", vf, "-f", "null", "-")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		return 0, fmt.Errorf("motion score: %w", err)
+		return nil, fmt.Errorf("motion score: %w", err)
 	}
-	var sum float64
-	var n int
-	for _, m := range reYAVG.FindAllSubmatch(out, -1) {
-		if v, err := strconv.ParseFloat(string(m[1]), 64); err == nil {
-			sum += v
-			n++
+	var frames []motionFrame
+	var curT float64 = -1
+	for _, line := range strings.Split(string(out), "\n") {
+		if m := reFramePts.FindStringSubmatch(line); m != nil {
+			if t, err := strconv.ParseFloat(m[1], 64); err == nil {
+				curT = t
+			}
+		}
+		if m := reYAVG.FindStringSubmatch(line); m != nil && curT >= 0 {
+			if v, err := strconv.ParseFloat(m[1], 64); err == nil {
+				frames = append(frames, motionFrame{T: curT, YAVG: v})
+			}
 		}
 	}
-	if n == 0 {
-		return 0, nil
-	}
-	return sum / float64(n), nil
+	return frames, nil
 }
 
-// buildScenes turns cut points + scalar motion into timeline segments.
-// Motion is uniform for now; per-segment scoring arrives with the
-// face/transcript workers that disambiguate type.
-func buildScenes(cuts []float64, motion float64, dur float64) []facts.SceneSeg {
+// classifyScenes builds timeline segments from cuts, scores each by mean
+// motion, and types them: face present → face_cam; near-zero motion →
+// screen_rec; otherwise mixed.
+func classifyScenes(cuts []float64, frames []motionFrame, face []facts.FaceSample, dur float64) []facts.SceneSeg {
 	bounds := append([]float64{0}, cuts...)
 	bounds = append(bounds, dur)
 	segs := make([]facts.SceneSeg, 0, len(bounds)-1)
 	for i := 0; i+1 < len(bounds); i++ {
 		segs = append(segs, facts.SceneSeg{
 			Interval:    facts.Interval{Start: bounds[i], End: bounds[i+1]},
-			Type:        "mixed",
-			MotionScore: motion,
+			Type:        classifyType(bounds[i], bounds[i+1], frames, face),
+			MotionScore: meanMotion(frames, bounds[i], bounds[i+1]),
 		})
 	}
 	return segs
+}
+
+// classifyType: face coverage wins (talking-head content), then the
+// low-motion heuristic for screen recordings, else mixed.
+func classifyType(start, end float64, frames []motionFrame, face []facts.FaceSample) string {
+	for _, s := range face {
+		if s.T >= start && s.T < end && s.Confidence > 0.5 {
+			return "face_cam"
+		}
+	}
+	if meanMotion(frames, start, end) < 0.8 {
+		return "screen_rec"
+	}
+	return "mixed"
+}
+
+func meanMotion(frames []motionFrame, start, end float64) float64 {
+	var sum float64
+	var n int
+	for _, fr := range frames {
+		if fr.T >= start && fr.T < end {
+			sum += fr.YAVG
+			n++
+		}
+	}
+	if n == 0 {
+		return 0
+	}
+	return sum / float64(n)
+}
+
+func avgMotion(segs []facts.SceneSeg) float64 {
+	var sum float64
+	for _, s := range segs {
+		sum += s.MotionScore
+	}
+	if len(segs) == 0 {
+		return 0
+	}
+	return sum / float64(len(segs))
 }

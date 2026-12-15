@@ -1,6 +1,3 @@
-// Package render turns a validated ir.Plan + facts into an MP4 via a
-// single ffmpeg filtergraph: trim/concat segments, burn ASS captions and
-// overlays, loudness-normalize, scale/pad to the output aspect.
 package render
 
 import (
@@ -16,9 +13,29 @@ import (
 	"creatorscut/pkg/media"
 )
 
+// Quality selects the render tier. Preview is fast/cheap for the approval
+// gate; master is the deliverable.
+type Quality string
+
+const (
+	Preview Quality = "preview"
+	Master  Quality = "master"
+)
+
 // Stage renders plan against mezzanine src into dst.
 type Stage struct {
 	WorkDir string
+	Quality Quality
+	// MusicDir resolves plan.Audio.Music ids to audio files
+	// (<id>.mp3|wav|m4a). Empty disables music mixing.
+	MusicDir string
+}
+
+func (s *Stage) quality() Quality {
+	if s.Quality == "" {
+		return Preview
+	}
+	return s.Quality
 }
 
 // timeMapFn maps a source-time to output-timeline time through the plan's
@@ -50,6 +67,19 @@ func segmentMap(p *ir.Plan) timeMapFn {
 	}
 }
 
+// ExpectedDuration is the output length implied by the plan's segments.
+func ExpectedDuration(p *ir.Plan) float64 {
+	var d float64
+	for _, s := range p.Timeline.Segments {
+		sp := s.Speed
+		if sp == 0 {
+			sp = 1
+		}
+		d += (s.Out - s.In) / sp
+	}
+	return d
+}
+
 // Run executes the render. plan must already pass Validate().
 func (s *Stage) Run(ctx context.Context, src string, p *ir.Plan, f *facts.Facts, dst string) error {
 	if err := p.Validate(); err != nil {
@@ -75,11 +105,20 @@ func (s *Stage) Run(ctx context.Context, src string, p *ir.Plan, f *facts.Facts,
 		return err
 	}
 
-	vf, af := buildGraph(p, out, assPath)
-	args := []string{"-y", "-i", src, "-filter_complex", vf + ";" + af,
-		"-map", "[vout]", "-map", "[aout]",
-		"-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
-		"-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", dst}
+	music, err := s.musicPath(p)
+	if err != nil {
+		return err
+	}
+	vf, af := buildGraph(p, out, assPath, music != "")
+
+	args := []string{"-y", "-i", src}
+	if music != "" {
+		args = append(args, "-stream_loop", "-1", "-i", music)
+	}
+	args = append(args, "-filter_complex", vf+";"+af,
+		"-map", "[vout]", "-map", "[aout]")
+	args = append(args, codecArgs(s.quality())...)
+	args = append(args, "-movflags", "+faststart", dst)
 	if err := media.RunFFmpeg(ctx, args...); err != nil {
 		return fmt.Errorf("render ffmpeg: %w", err)
 	}
@@ -89,10 +128,34 @@ func (s *Stage) Run(ctx context.Context, src string, p *ir.Plan, f *facts.Facts,
 	return nil
 }
 
+// codecArgs returns codec settings per quality tier.
+func codecArgs(q Quality) []string {
+	if q == Master {
+		return []string{"-c:v", "libx264", "-preset", "slow", "-crf", "18",
+			"-c:a", "aac", "-b:a", "192k"}
+	}
+	return []string{"-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+		"-c:a", "aac", "-b:a", "128k"}
+}
+
+// musicPath resolves plan.Audio.Music to a file under MusicDir.
+func (s *Stage) musicPath(p *ir.Plan) (string, error) {
+	if p.Audio == nil || p.Audio.Music == "" || s.MusicDir == "" {
+		return "", nil
+	}
+	for _, ext := range []string{".mp3", ".wav", ".m4a", ".aac"} {
+		cand := filepath.Join(s.MusicDir, p.Audio.Music+ext)
+		if _, err := os.Stat(cand); err == nil {
+			return cand, nil
+		}
+	}
+	return "", nil // music requested but asset missing — render without it
+}
+
 // buildGraph produces the filter_complex string. Video: per-segment
 // trim+setpts → concat → ass burn → scale/pad. Audio: same trims →
-// concat → loudnorm.
-func buildGraph(p *ir.Plan, out ir.Output, assPath string) (string, string) {
+// concat → [music duck under voice] → loudnorm.
+func buildGraph(p *ir.Plan, out ir.Output, assPath string, hasMusic bool) (string, string) {
 	var vparts, aparts []string
 	for i, s := range p.Timeline.Segments {
 		vparts = append(vparts, fmt.Sprintf(
@@ -120,8 +183,14 @@ func buildGraph(p *ir.Plan, out ir.Output, assPath string) (string, string) {
 			out.Width, out.Height, out.Width, out.Height)
 
 	af := strings.Join(aparts, ";") + ";" +
-		fmt.Sprintf("%s concat=n=%d:v=0:a=1 [acat];", achain, n) +
-		"[acat]loudnorm=I=-16:TP=-1.5:LRA=11[aout]"
+		fmt.Sprintf("%s concat=n=%d:v=0:a=1 [acat];", achain, n)
+	if hasMusic {
+		af += "[1:a]volume=0.14,apad[mus];" +
+			"[mus][acat]sidechaincompress=threshold=0.02:ratio=8:attack=20:release=400[duck];" +
+			"[duck][acat]amix=inputs=2:duration=first:dropout_transition=2,loudnorm=I=-16:TP=-1.5:LRA=11[aout]"
+	} else {
+		af += "[acat]loudnorm=I=-16:TP=-1.5:LRA=11[aout]"
+	}
 	return vf, af
 }
 
