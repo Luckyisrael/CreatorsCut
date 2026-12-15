@@ -33,21 +33,21 @@ func FFprobeBin() string { return ffprobeBin() }
 
 // Probe is the subset of ffprobe output workers need.
 type Probe struct {
-	Duration  float64 `json:"duration"`
-	FPS       float64 `json:"fps"`
-	Width     int     `json:"width"`
-	Height    int     `json:"height"`
-	HasAudio  bool    `json:"has_audio"`
-	VideoCodec string `json:"video_codec"`
-	AudioCodec string `json:"audio_codec"`
+	Duration   float64 `json:"duration"`
+	FPS        float64 `json:"fps"`
+	Width      int     `json:"width"`
+	Height     int     `json:"height"`
+	HasAudio   bool    `json:"has_audio"`
+	VideoCodec string  `json:"video_codec"`
+	AudioCodec string  `json:"audio_codec"`
 }
 
 type probeJSON struct {
 	Streams []struct {
-		CodecType string `json:"codec_type"`
-		CodecName string `json:"codec_name"`
-		Width     int    `json:"width"`
-		Height    int    `json:"height"`
+		CodecType    string `json:"codec_type"`
+		CodecName    string `json:"codec_name"`
+		Width        int    `json:"width"`
+		Height       int    `json:"height"`
 		AvgFrameRate string `json:"avg_frame_rate"`
 	} `json:"streams"`
 	Format struct {

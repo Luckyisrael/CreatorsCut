@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 
 	"creatorscut/internal/jobs"
+	"creatorscut/internal/upload"
 )
 
 // envelope is the universal response shape.
@@ -22,12 +23,13 @@ type envelope struct {
 
 // Server holds dependencies for handlers.
 type Server struct {
-	Jobs *jobs.Manager
-	Mux  *http.ServeMux
+	Jobs    *jobs.Manager
+	Uploads *upload.Service
+	Mux     *http.ServeMux
 }
 
-func NewServer(m *jobs.Manager) *Server {
-	s := &Server{Jobs: m, Mux: http.NewServeMux()}
+func NewServer(m *jobs.Manager, up *upload.Service) *Server {
+	s := &Server{Jobs: m, Uploads: up, Mux: http.NewServeMux()}
 	s.routes()
 	return s
 }
@@ -41,7 +43,15 @@ func (s *Server) routes() {
 	s.Mux.HandleFunc("GET /jobs/{id}/plan", s.getPlan)
 	s.Mux.HandleFunc("GET /jobs/{id}/facts", s.getFacts)
 	s.Mux.HandleFunc("POST /jobs/{id}/approve", s.approveJob)
+	s.Mux.HandleFunc("POST /jobs/{id}/reject", s.rejectJob)
+	s.Mux.HandleFunc("GET /jobs/{id}/review", s.getReview)
+	s.Mux.HandleFunc("GET /jobs/{id}/thumb/{name}", s.getThumb)
 	s.Mux.HandleFunc("GET /jobs/{id}/video", s.getVideo)
+	s.Mux.HandleFunc("POST /projects/{id}/uploads", s.createUpload)
+	s.Mux.HandleFunc("GET /projects/{id}/uploads/{uid}", s.getUpload)
+	s.Mux.HandleFunc("PUT /projects/{id}/uploads/{uid}/chunks/{idx}", s.putChunk)
+	s.Mux.HandleFunc("POST /projects/{id}/uploads/{uid}/complete", s.completeUpload)
+	s.Mux.HandleFunc("POST /devices", s.registerDevice)
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -181,5 +191,3 @@ func (s *Server) getVideo(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "video/mp4")
 	http.ServeFile(w, r, path)
 }
-
-

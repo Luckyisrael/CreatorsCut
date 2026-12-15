@@ -17,9 +17,9 @@ import (
 // python env is configured — the pipeline still produces video without
 // captions, which is the correct degraded mode.
 type transcriptJSON struct {
-	Language string          `json:"language"`
-	Text     string          `json:"text"`
-	Words    []facts.Word    `json:"words"`
+	Language string       `json:"language"`
+	Text     string       `json:"text"`
+	Words    []facts.Word `json:"words"`
 }
 
 func (s *Stage) transcribe(ctx context.Context, wav string, f *facts.Facts) error {
