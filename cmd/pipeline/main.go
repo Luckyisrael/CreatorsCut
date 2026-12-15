@@ -25,14 +25,15 @@ import (
 func main() {
 	config.LoadDotEnv(".env")
 	var (
-		in      = flag.String("in", "", "input video path (required)")
-		work    = flag.String("work", "", "work directory for intermediates (required)")
-		outDir  = flag.String("out", "", "output directory (default: <work>/out)")
-		aspect  = flag.String("aspect", "9:16", "output aspect: 9:16|1:1|16:9|4:5")
-		aspects = flag.String("aspects", "", "comma-separated multi-output aspects (overrides -aspect)")
+		in       = flag.String("in", "", "input video path (required)")
+		work     = flag.String("work", "", "work directory for intermediates (required)")
+		outDir   = flag.String("out", "", "output directory (default: <work>/out)")
+		aspect   = flag.String("aspect", "9:16", "output aspect: 9:16|1:1|16:9|4:5")
+		aspects  = flag.String("aspects", "", "comma-separated multi-output aspects (overrides -aspect)")
 		captions = flag.Bool("captions", true, "burn captions when transcript exists")
 		capStyle = flag.String("capstyle", "clean", "caption style id")
 		quality  = flag.String("quality", "preview", "render quality: preview|master")
+		timeout  = flag.Duration("timeout", 2*time.Hour, "overall pipeline timeout")
 	)
 	flag.Parse()
 	if *in == "" || *work == "" {
@@ -50,7 +51,7 @@ func main() {
 		fatal(err)
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
 
 	// 1. INGEST — normalize to mezzanine
