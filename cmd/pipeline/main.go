@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"creatorscut/internal/config"
@@ -28,6 +29,7 @@ func main() {
 		work    = flag.String("work", "", "work directory for intermediates (required)")
 		outDir  = flag.String("out", "", "output directory (default: <work>/out)")
 		aspect  = flag.String("aspect", "9:16", "output aspect: 9:16|1:1|16:9|4:5")
+		aspects = flag.String("aspects", "", "comma-separated multi-output aspects (overrides -aspect)")
 		captions = flag.Bool("captions", true, "burn captions when transcript exists")
 		capStyle = flag.String("capstyle", "clean", "caption style id")
 		quality  = flag.String("quality", "preview", "render quality: preview|master")
@@ -79,6 +81,9 @@ func main() {
 		SrcKey: io.Mezzanine, Aspect: *aspect,
 		CaptionSt: *capStyle, CaptionOn: *captions,
 	}
+	if *aspects != "" {
+		pp.Aspects = strings.Split(*aspects, ",")
+	}
 	doctrine := loadDoctrine()
 	p, err := generatePlan(ctx, f, pp, doctrine)
 	if err != nil {
@@ -96,11 +101,21 @@ func main() {
 		Quality:  render.Quality(*quality),
 		MusicDir: os.Getenv("MUSIC_DIR"),
 	}
-	mp4 := filepath.Join(out, "preview.mp4")
-	if err := rn.Run(ctx, io.Mezzanine, p, f, mp4); err != nil {
+	var rendered []string
+	if len(p.Meta.Outputs) > 1 {
+		rendered, err = rn.RunAll(ctx, io.Mezzanine, p, f, out)
+	} else {
+		mp4 := filepath.Join(out, "preview.mp4")
+		err = rn.Run(ctx, io.Mezzanine, p, f, mp4)
+		rendered = []string{mp4}
+	}
+	if err != nil {
 		fatal(fmt.Errorf("render: %w", err))
 	}
-	fmt.Printf("      done: %s\n", mp4)
+	for _, path := range rendered {
+		fmt.Printf("      done: %s\n", path)
+	}
+	mp4 := rendered[0]
 
 	checks := p.QA
 	if len(checks) == 0 {

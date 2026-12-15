@@ -14,9 +14,10 @@ import (
 
 // Params controls baseline planning decisions.
 type Params struct {
-	SrcKey    string // artifact key for the mezzanine
-	Aspect    string // "9:16" | "1:1" | "16:9"
-	CaptionSt string // caption style id, e.g. "terminal"
+	SrcKey    string   // artifact key for the mezzanine
+	Aspect    string   // "9:16" | "1:1" | "16:9" (used when Aspects empty)
+	Aspects   []string // multi-output; overrides Aspect when set
+	CaptionSt string   // caption style id, e.g. "terminal"
 	CaptionOn bool
 	MaxSegs   int // safety cap on output segments
 }
@@ -43,16 +44,24 @@ func Baseline(f *facts.Facts, p Params) (*ir.Plan, error) {
 		segs[i].Src = p.SrcKey
 	}
 
-	dims, ok := outputDims[p.Aspect]
-	if !ok {
-		return nil, fmt.Errorf("plan: unknown aspect %q", p.Aspect)
+	aspects := p.Aspects
+	if len(aspects) == 0 {
+		aspects = []string{p.Aspect}
+	}
+	var outputs []ir.Output
+	for _, a := range aspects {
+		dims, ok := outputDims[a]
+		if !ok {
+			return nil, fmt.Errorf("plan: unknown aspect %q", a)
+		}
+		outputs = append(outputs, ir.Output{Aspect: a, Width: dims[0], Height: dims[1]})
 	}
 
 	plan := &ir.Plan{
 		Meta: ir.Meta{
 			Type:    "talking_head_reel",
 			Version: 1,
-			Outputs: []ir.Output{{Aspect: p.Aspect, Width: dims[0], Height: dims[1]}},
+			Outputs: outputs,
 		},
 		Timeline: ir.Timeline{Segments: segs},
 		Audio:    &ir.Audio{VoiceCleanup: true},
