@@ -15,10 +15,9 @@ import (
 	"time"
 )
 
-var (
-	ffmpegPath  = envOr("FFMPEG_PATH", "ffmpeg")
-	ffprobePath = envOr("FFPROBE_PATH", "ffprobe")
-)
+// Resolved lazily: .env loading happens in main(), after package init.
+func ffmpegBin() string  { return envOr("FFMPEG_PATH", "ffmpeg") }
+func ffprobeBin() string { return envOr("FFPROBE_PATH", "ffprobe") }
 
 func envOr(key, fallback string) string {
 	if v := os.Getenv(key); v != "" {
@@ -29,8 +28,8 @@ func envOr(key, fallback string) string {
 
 // FFmpegBin / FFprobeBin expose resolved binary paths for workers that need
 // raw exec access (filter-graph stderr parsing).
-func FFmpegBin() string  { return ffmpegPath }
-func FFprobeBin() string { return ffprobePath }
+func FFmpegBin() string  { return ffmpegBin() }
+func FFprobeBin() string { return ffprobeBin() }
 
 // Probe is the subset of ffprobe output workers need.
 type Probe struct {
@@ -60,7 +59,7 @@ type probeJSON struct {
 func FFProbe(ctx context.Context, path string) (*Probe, error) {
 	ctx, cancel := withDefaultTimeout(ctx, 30*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, ffprobePath, "-v", "error",
+	out, err := exec.CommandContext(ctx, ffprobeBin(), "-v", "error",
 		"-print_format", "json", "-show_format", "-show_streams", path).Output()
 	if err != nil {
 		return nil, fmt.Errorf("ffprobe %s: %w", path, err)
@@ -106,7 +105,7 @@ func parseRate(s string) float64 {
 func RunFFmpeg(ctx context.Context, args ...string) error {
 	ctx, cancel := withDefaultTimeout(ctx, 10*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, ffmpegPath, args...)
+	cmd := exec.CommandContext(ctx, ffmpegBin(), args...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("ffmpeg: %w\n%s", err, tail(string(out), 2000))

@@ -19,8 +19,10 @@ def decode_wav(path: str) -> np.ndarray:
     Bypasses faster-whisper's PyAV decode path (av.open kwargs drift
     between versions); we already require ffmpeg everywhere.
     """
+    import os
+    ffmpeg = os.environ.get("FFMPEG", "ffmpeg")
     raw = subprocess.run(
-        ["ffmpeg", "-v", "error", "-i", path,
+        [ffmpeg, "-v", "error", "-i", path,
          "-f", "f32le", "-ac", "1", "-ar", "16000", "-"],
         check=True, capture_output=True,
     ).stdout
