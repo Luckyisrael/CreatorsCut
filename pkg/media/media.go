@@ -27,6 +27,11 @@ func envOr(key, fallback string) string {
 	return fallback
 }
 
+// FFmpegBin / FFprobeBin expose resolved binary paths for workers that need
+// raw exec access (filter-graph stderr parsing).
+func FFmpegBin() string  { return ffmpegPath }
+func FFprobeBin() string { return ffprobePath }
+
 // Probe is the subset of ffprobe output workers need.
 type Probe struct {
 	Duration  float64 `json:"duration"`
