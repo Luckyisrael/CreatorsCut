@@ -15,6 +15,7 @@ import (
 	"creatorscut/internal/notify"
 	"creatorscut/internal/store"
 	"creatorscut/internal/upload"
+	"creatorscut/workers/render"
 )
 
 func main() {
@@ -36,6 +37,7 @@ func main() {
 	}
 	mgr := jobs.NewManager(st, abs)
 	mgr.Aspect = *aspect
+	mgr.Quality = render.Quality(os.Getenv("RENDER_QUALITY"))
 	mgr.Notify = notify.LogNotifier{}
 
 	ups, err := upload.New(st, filepath.Join(abs, "uploads"))

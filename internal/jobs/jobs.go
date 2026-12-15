@@ -59,11 +59,13 @@ type Manager struct {
 	RootDir  string // base dir for work/out artifacts
 	Aspect   string
 	CapStyle string
+	Quality  render.Quality  // empty → preview
 	Notify   notify.Notifier // nil → no-op
 }
 
 func NewManager(st *store.Store, root string) *Manager {
-	return &Manager{Store: st, RootDir: root, Aspect: "9:16", CapStyle: "clean", Notify: notify.Nop{}}
+	return &Manager{Store: st, RootDir: root, Aspect: "9:16", CapStyle: "clean",
+		Quality: render.Preview, Notify: notify.Nop{}}
 }
 
 // CreateProject persists a new project.
@@ -84,13 +86,14 @@ func (m *Manager) CreateJob(projectID, srcPath string) (*Job, error) {
 	if _, err := os.Stat(srcPath); err != nil {
 		return nil, fmt.Errorf("source not found: %w", err)
 	}
+	id := fmt.Sprintf("j_%d", time.Now().UnixNano())
 	j := &Job{
-		ID:         fmt.Sprintf("j_%d", time.Now().UnixNano()),
+		ID:         id,
 		ProjectID:  projectID,
 		SourcePath: srcPath,
 		Status:     StatusQueued,
-		WorkDir:    filepath.Join(m.RootDir, "work", projectID),
-		OutDir:     filepath.Join(m.RootDir, "out", projectID),
+		WorkDir:    filepath.Join(m.RootDir, "work", id),
+		OutDir:     filepath.Join(m.RootDir, "out", id),
 		CreatedAt:  time.Now().UTC(),
 		UpdatedAt:  time.Now().UTC(),
 	}
@@ -213,7 +216,7 @@ func (m *Manager) Run(ctx context.Context, j *Job) {
 		CaptionSt: m.CapStyle, CaptionOn: true}
 	var p *ir.Plan
 	if cfg := plan.FromEnv(); cfg != nil {
-		if lp, err := cfg.Generate(ctx, f, pp, ""); err == nil {
+		if lp, err := cfg.Generate(ctx, f, pp, plan.DoctrineFromEnv()); err == nil {
 			p = lp
 		}
 	}
@@ -253,13 +256,39 @@ func (m *Manager) runRender(ctx context.Context, j *Job) {
 		return
 	}
 	rn := &render.Stage{WorkDir: filepath.Join(j.WorkDir, "render"),
-		Quality: render.Preview, MusicDir: os.Getenv("MUSIC_DIR")}
-	mp4 := filepath.Join(j.OutDir, "preview.mp4")
-	if err := rn.Run(ctx, mezz, &p, &f, mp4); err != nil {
+		Quality: m.quality(), MusicDir: os.Getenv("MUSIC_DIR")}
+	var rendered []string
+	if len(p.Meta.Outputs) > 1 {
+		rendered, err = rn.RunAll(ctx, mezz, &p, &f, j.OutDir)
+	} else {
+		mp4 := filepath.Join(j.OutDir, "preview.mp4")
+		err = rn.Run(ctx, mezz, &p, &f, mp4)
+		rendered = []string{mp4}
+	}
+	if err != nil {
 		m.fail(j, fmt.Errorf("render: %w", err))
 		return
 	}
+
+	// QA on every produced output; results persisted as qa.json artifact.
+	checks := p.QA
+	if len(checks) == 0 {
+		checks = []string{"duration_match", "black_frames", "loudness"}
+	}
+	expected := render.ExpectedDuration(&p)
+	qaByFile := map[string][]render.CheckResult{}
+	for _, path := range rendered {
+		qaByFile[filepath.Base(path)] = render.RunChecks(ctx, path, expected, checks)
+	}
+	writeArtifact(j.OutDir, "qa.json", qaByFile)
 	m.setStatus(j, StatusDone, "done")
+}
+
+func (m *Manager) quality() render.Quality {
+	if m.Quality == "" {
+		return render.Preview
+	}
+	return m.Quality
 }
 
 func writeArtifact(dir, name string, v any) {

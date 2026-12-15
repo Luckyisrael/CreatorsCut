@@ -118,7 +118,7 @@ func main() {
 		if *aspects != "" {
 			pp.Aspects = strings.Split(*aspects, ",")
 		}
-		doctrine := loadDoctrine()
+		doctrine := plan.DoctrineFromEnv()
 		p, err = generatePlan(ctx, f, pp, doctrine)
 		if err != nil {
 			fatal(fmt.Errorf("plan: %w", err))
@@ -188,18 +188,6 @@ func generatePlan(ctx context.Context, f *facts.Facts, pp plan.Params, doctrine 
 	}
 	fmt.Println("      planner: baseline")
 	return p, nil
-}
-
-func loadDoctrine() string {
-	path := os.Getenv("SKILL_DOCTRINE")
-	if path == "" {
-		path = "skills/ours/talking-head-reel/SKILL.md"
-	}
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return ""
-	}
-	return string(b)
 }
 
 func writeJSON(path string, v any) {
