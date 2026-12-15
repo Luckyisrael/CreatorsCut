@@ -55,10 +55,21 @@ func (s *Stage) transcribe(ctx context.Context, wav string, f *facts.Facts) erro
 	if len(tj.Words) == 0 {
 		return errors.New("whisper returned no words")
 	}
+	// Whisper occasionally emits degenerate words (end <= start) on long
+	// audio — drop them at the boundary; facts.Validate stays strict.
+	words := tj.Words[:0]
+	for _, w := range tj.Words {
+		if w.End > w.Start && w.Start >= 0 {
+			words = append(words, w)
+		}
+	}
+	if len(words) == 0 {
+		return errors.New("whisper returned only degenerate words")
+	}
 	f.Transcript = facts.Transcript{
 		Language: tj.Language,
 		Text:     tj.Text,
-		Words:    tj.Words,
+		Words:    words,
 	}
 	// Voice activity refined by VAD inside whisper; keep silero for later.
 	return nil

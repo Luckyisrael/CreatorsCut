@@ -121,9 +121,7 @@ func buildPrompt(factsJSON []byte, p Params, doctrine string) string {
 	b.WriteString(`You are the edit planner for CreatorsCut. Output ONLY a JSON Edit Plan — no prose, no markdown fences.
 
 Schema:
-{"meta":{"type":"talking_head_reel","version":1,"outputs":[{"aspect":"`)
-	b.WriteString(p.Aspect)
-	b.WriteString(`","width":W,"height":H}]},
+{"meta":{"type":"talking_head_reel","version":1,"outputs":[{"aspect":"9:16","width":1080,"height":1920}]},
  "timeline":{"segments":[{"src":"SRC","in":0.0,"out":1.0,"speed":1.0,"transition":"cut","reason":"why"}]},
  "captions":{"style":"`)
 	b.WriteString(p.CaptionSt)
@@ -133,11 +131,21 @@ Schema:
  "qa":["av_sync","duration_match"]}
 
 Rules: segments must cover kept speech only (use facts.voice/silences/takes); drop retakes flagged in facts.takes; word timestamps in facts.transcript.words are source seconds; overlay 'at' is output-timeline seconds estimated from segment order; overlay types: hero_text, lower_third, callout, title_card, meme_insert, pip, broll, end_card (text required for all but pip/broll).
+Requested outputs: `)
+	b.WriteString(strings.Join(requestedAspects(p), ", "))
+	b.WriteString(` — emit one outputs[] entry per requested aspect with correct width/height (9:16=1080x1920, 1:1=1080x1080, 16:9=1920x1080, 4:5=1080x1350).
 
 Facts:
 `)
 	b.Write(factsJSON)
 	return b.String()
+}
+
+func requestedAspects(p Params) []string {
+	if len(p.Aspects) > 0 {
+		return p.Aspects
+	}
+	return []string{p.Aspect}
 }
 
 // parsePlan extracts the first JSON object from model output.

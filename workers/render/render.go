@@ -80,7 +80,8 @@ func ExpectedDuration(p *ir.Plan) float64 {
 	return d
 }
 
-// Run executes the render. plan must already pass Validate().
+// Run executes the render for the plan's first output. plan must already
+// pass Validate().
 func (s *Stage) Run(ctx context.Context, src string, p *ir.Plan, f *facts.Facts, dst string) error {
 	if err := p.Validate(); err != nil {
 		return fmt.Errorf("render: invalid plan: %w", err)
@@ -88,7 +89,27 @@ func (s *Stage) Run(ctx context.Context, src string, p *ir.Plan, f *facts.Facts,
 	if len(p.Meta.Outputs) == 0 {
 		return fmt.Errorf("render: plan has no outputs")
 	}
-	out := p.Meta.Outputs[0] // Phase 1: first output only
+	return s.renderOne(ctx, src, p, f, p.Meta.Outputs[0], dst)
+}
+
+// RunAll renders every declared output to dir/render-<aspect>.mp4 and
+// returns the produced paths in plan order.
+func (s *Stage) RunAll(ctx context.Context, src string, p *ir.Plan, f *facts.Facts, dir string) ([]string, error) {
+	if err := p.Validate(); err != nil {
+		return nil, fmt.Errorf("render: invalid plan: %w", err)
+	}
+	var paths []string
+	for _, out := range p.Meta.Outputs {
+		dst := filepath.Join(dir, "render-"+strings.ReplaceAll(out.Aspect, ":", "x")+".mp4")
+		if err := s.renderOne(ctx, src, p, f, out, dst); err != nil {
+			return paths, err
+		}
+		paths = append(paths, dst)
+	}
+	return paths, nil
+}
+
+func (s *Stage) renderOne(ctx context.Context, src string, p *ir.Plan, f *facts.Facts, out ir.Output, dst string) error {
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return err
 	}
