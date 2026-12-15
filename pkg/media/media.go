@@ -58,6 +58,8 @@ type probeJSON struct {
 
 // FFProbe returns media metadata for path. ctx bounds the call.
 func FFProbe(ctx context.Context, path string) (*Probe, error) {
+	ctx, cancel := withDefaultTimeout(ctx, 30*time.Second)
+	defer cancel()
 	out, err := exec.CommandContext(ctx, ffprobePath, "-v", "error",
 		"-print_format", "json", "-show_format", "-show_streams", path).Output()
 	if err != nil {
@@ -100,7 +102,10 @@ func parseRate(s string) float64 {
 }
 
 // RunFFmpeg executes ffmpeg with args. Stderr is captured for error context.
+// Applies a default 10-minute timeout when ctx has no deadline.
 func RunFFmpeg(ctx context.Context, args ...string) error {
+	ctx, cancel := withDefaultTimeout(ctx, 10*time.Minute)
+	defer cancel()
 	cmd := exec.CommandContext(ctx, ffmpegPath, args...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -120,6 +125,13 @@ func tail(s string, n int) string {
 		return s
 	}
 	return s[len(s)-n:]
+}
+
+func withDefaultTimeout(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {
+	if _, ok := ctx.Deadline(); ok {
+		return ctx, func() {}
+	}
+	return context.WithTimeout(ctx, d)
 }
 
 // DefaultTimeout bounds a single ffmpeg/ffprobe invocation.
