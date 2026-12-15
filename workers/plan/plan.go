@@ -56,7 +56,7 @@ func Baseline(f *facts.Facts, p Params) (*ir.Plan, error) {
 		},
 		Timeline: ir.Timeline{Segments: segs},
 		Audio:    &ir.Audio{VoiceCleanup: true},
-		QA:       []string{"av_sync", "duration_match", "safe_area"},
+		QA:       []string{"duration_match", "black_frames", "loudness"},
 	}
 	if p.CaptionOn && len(f.Transcript.Words) > 0 {
 		style := p.CaptionSt

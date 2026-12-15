@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"time"
 
+	"creatorscut/pkg/facts"
+	"creatorscut/pkg/ir"
 	"creatorscut/workers/analyze"
 	"creatorscut/workers/ingest"
 	"creatorscut/workers/plan"
@@ -26,6 +28,7 @@ func main() {
 		aspect  = flag.String("aspect", "9:16", "output aspect: 9:16|1:1|16:9|4:5")
 		captions = flag.Bool("captions", true, "burn captions when transcript exists")
 		capStyle = flag.String("capstyle", "clean", "caption style id")
+		quality  = flag.String("quality", "preview", "render quality: preview|master")
 	)
 	flag.Parse()
 	if *in == "" || *work == "" {
@@ -68,13 +71,14 @@ func main() {
 	fmt.Printf("      facts: %d words, %d silences, %d scenes, LUFS %.1f\n",
 		len(f.Transcript.Words), len(f.Silences), len(f.Scenes), f.Audio.LUFS)
 
-	// 3. PLAN — plan.json
+	// 3. PLAN — plan.json (LLM if configured, else deterministic baseline)
 	fmt.Println("[3/4] plan…")
 	pp := plan.Params{
 		SrcKey: io.Mezzanine, Aspect: *aspect,
 		CaptionSt: *capStyle, CaptionOn: *captions,
 	}
-	p, err := plan.Baseline(f, pp)
+	doctrine := loadDoctrine()
+	p, err := generatePlan(ctx, f, pp, doctrine)
 	if err != nil {
 		fatal(fmt.Errorf("plan: %w", err))
 	}
@@ -83,15 +87,62 @@ func main() {
 	fmt.Printf("      plan v%d: %d segments, captions=%v, overlays=%d\n",
 		p.Meta.Version, len(p.Timeline.Segments), p.Captions != nil, len(p.Overlays))
 
-	// 4. RENDER — preview.mp4
+	// 4. RENDER — preview.mp4 + QA
 	fmt.Println("[4/4] render…")
-	rn := &render.Stage{WorkDir: filepath.Join(*work, "render")}
+	rn := &render.Stage{
+		WorkDir:  filepath.Join(*work, "render"),
+		Quality:  render.Quality(*quality),
+		MusicDir: os.Getenv("MUSIC_DIR"),
+	}
 	mp4 := filepath.Join(out, "preview.mp4")
 	if err := rn.Run(ctx, io.Mezzanine, p, f, mp4); err != nil {
 		fatal(fmt.Errorf("render: %w", err))
 	}
 	fmt.Printf("      done: %s\n", mp4)
+
+	checks := p.QA
+	if len(checks) == 0 {
+		checks = []string{"duration_match", "black_frames", "loudness"}
+	}
+	results := render.RunChecks(ctx, mp4, render.ExpectedDuration(p), checks)
+	fmt.Print(render.Summarize(results))
+	for _, r := range results {
+		if !r.Pass {
+			fmt.Println("warning: QA check failed:", r.Name, "-", r.Detail)
+		}
+	}
 	fmt.Println("pipeline complete")
+}
+
+// generatePlan prefers the LLM planner when LLM_API_KEY is set; falls
+// back to the deterministic baseline on any failure (logged, not fatal).
+func generatePlan(ctx context.Context, f *facts.Facts, pp plan.Params, doctrine string) (*ir.Plan, error) {
+	if cfg := plan.FromEnv(); cfg != nil {
+		p, err := cfg.Generate(ctx, f, pp, doctrine)
+		if err == nil {
+			fmt.Println("      planner: llm")
+			return p, nil
+		}
+		fmt.Println("      planner: llm failed →", err, "— using baseline")
+	}
+	p, err := plan.Baseline(f, pp)
+	if err != nil {
+		return nil, err
+	}
+	fmt.Println("      planner: baseline")
+	return p, nil
+}
+
+func loadDoctrine() string {
+	path := os.Getenv("SKILL_DOCTRINE")
+	if path == "" {
+		path = "skills/ours/talking-head-reel/SKILL.md"
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	return string(b)
 }
 
 func writeJSON(path string, v any) {

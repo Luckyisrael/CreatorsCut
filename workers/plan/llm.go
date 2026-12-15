@@ -1,0 +1,219 @@
+package plan
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+
+	"creatorscut/pkg/facts"
+	"creatorscut/pkg/ir"
+)
+
+// LLMConfig configures the model-backed planner. Empty APIKey → Baseline.
+type LLMConfig struct {
+	BaseURL string // e.g. https://api.anthropic.com or router root
+	APIKey  string
+	Model   string
+	Style   string // "anthropic" | "openai" (default anthropic)
+	Timeout time.Duration
+}
+
+// FromEnv reads LLM_* env vars. Returns nil config when no key is set.
+func FromEnv() *LLMConfig {
+	key := os.Getenv("LLM_API_KEY")
+	if key == "" {
+		return nil
+	}
+	style := os.Getenv("LLM_STYLE")
+	if style == "" {
+		style = "anthropic"
+	}
+	timeout := 120 * time.Second
+	return &LLMConfig{
+		BaseURL: strings.TrimRight(os.Getenv("LLM_BASE_URL"), "/"),
+		APIKey:  key,
+		Model:   os.Getenv("LLM_MODEL"),
+		Style:   style,
+		Timeout: timeout,
+	}
+}
+
+// Generate asks the LLM for an edit plan, validates it, and retries once
+// with the validation error fed back. doctrine is the skill-pack text.
+func (c *LLMConfig) Generate(ctx context.Context, f *facts.Facts, p Params, doctrine string) (*ir.Plan, error) {
+	factsJSON, err := json.Marshal(f)
+	if err != nil {
+		return nil, fmt.Errorf("plan: marshal facts: %w", err)
+	}
+	prompt := buildPrompt(factsJSON, p, doctrine)
+
+	var lastErr error
+	for attempt := 0; attempt < 2; attempt++ {
+		raw, err := c.complete(ctx, prompt)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		plan, err := parsePlan(raw)
+		if err == nil {
+			err = plan.Validate()
+		}
+		if err == nil {
+			for i := range plan.Timeline.Segments {
+				if plan.Timeline.Segments[i].Src == "" {
+					plan.Timeline.Segments[i].Src = p.SrcKey
+				}
+			}
+			return plan, nil
+		}
+		lastErr = err
+		prompt += "\n\nPrevious output was invalid: " + err.Error() +
+			"\nReturn ONLY corrected JSON."
+	}
+	return nil, fmt.Errorf("plan: LLM failed after retries: %w", lastErr)
+}
+
+func buildPrompt(factsJSON []byte, p Params, doctrine string) string {
+	var b strings.Builder
+	if doctrine != "" {
+		b.WriteString(doctrine)
+		b.WriteString("\n\n")
+	}
+	b.WriteString(`You are the edit planner for CreatorsCut. Output ONLY a JSON Edit Plan — no prose, no markdown fences.
+
+Schema:
+{"meta":{"type":"talking_head_reel","version":1,"outputs":[{"aspect":"`)
+	b.WriteString(p.Aspect)
+	b.WriteString(`","width":W,"height":H}]},
+ "timeline":{"segments":[{"src":"SRC","in":0.0,"out":1.0,"speed":1.0,"transition":"cut","reason":"why"}]},
+ "captions":{"style":"`)
+	b.WriteString(p.CaptionSt)
+	b.WriteString(`","mode":"word_by_word"},
+ "overlays":[{"at":0.0,"type":"callout","text":"...","dur":1.5,"track":1}],
+ "audio":{"voice_cleanup":true},
+ "qa":["av_sync","duration_match"]}
+
+Rules: segments must cover kept speech only (use facts.voice/silences/takes); drop retakes flagged in facts.takes; word timestamps in facts.transcript.words are source seconds; overlay 'at' is output-timeline seconds estimated from segment order; overlay types: hero_text, lower_third, callout, title_card, meme_insert, pip, broll, end_card (text required for all but pip/broll).
+
+Facts:
+`)
+	b.Write(factsJSON)
+	return b.String()
+}
+
+// parsePlan extracts the first JSON object from model output.
+func parsePlan(raw string) (*ir.Plan, error) {
+	s := strings.TrimSpace(raw)
+	if i := strings.Index(s, "```"); i >= 0 {
+		if j := strings.Index(s[i+3:], "```"); j >= 0 {
+			s = s[i+3 : i+3+j]
+			s = strings.TrimPrefix(strings.TrimSpace(s), "json")
+		}
+	}
+	if i := strings.Index(s, "{"); i > 0 {
+		s = s[i:]
+	}
+	if j := strings.LastIndex(s, "}"); j >= 0 {
+		s = s[:j+1]
+	}
+	var p ir.Plan
+	if err := json.Unmarshal([]byte(s), &p); err != nil {
+		return nil, fmt.Errorf("plan: parse LLM JSON: %w", err)
+	}
+	return &p, nil
+}
+
+func (c *LLMConfig) complete(ctx context.Context, prompt string) (string, error) {
+	timeout := c.Timeout
+	if timeout <= 0 {
+		timeout = 120 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	var req *http.Request
+	var body []byte
+	var err error
+	switch c.Style {
+	case "openai":
+		body, err = json.Marshal(map[string]any{
+			"model": c.Model,
+			"messages": []map[string]string{
+				{"role": "user", "content": prompt},
+			},
+		})
+		if err != nil {
+			return "", err
+		}
+		req, err = http.NewRequestWithContext(ctx, "POST",
+			c.BaseURL+"/v1/chat/completions", bytes.NewReader(body))
+		if err == nil {
+			req.Header.Set("Authorization", "Bearer "+c.APIKey)
+			req.Header.Set("Content-Type", "application/json")
+		}
+	default: // anthropic
+		body, err = json.Marshal(map[string]any{
+			"model":      c.Model,
+			"max_tokens": 4096,
+			"messages":   []map[string]string{{"role": "user", "content": prompt}},
+		})
+		if err != nil {
+			return "", err
+		}
+		req, err = http.NewRequestWithContext(ctx, "POST",
+			c.BaseURL+"/v1/messages", bytes.NewReader(body))
+		if err == nil {
+			req.Header.Set("x-api-key", c.APIKey)
+			req.Header.Set("anthropic-version", "2023-06-01")
+			req.Header.Set("Content-Type", "application/json")
+		}
+	}
+	if err != nil {
+		return "", fmt.Errorf("plan: build request: %w", err)
+	}
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("plan: LLM call: %w", err)
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return "", fmt.Errorf("plan: read response: %w", err)
+	}
+	if resp.StatusCode != 200 {
+		return "", fmt.Errorf("plan: LLM HTTP %d: %.300s", resp.StatusCode, data)
+	}
+	return extractText(data, c.Style)
+}
+
+func extractText(data []byte, style string) (string, error) {
+	if style == "openai" {
+		var r struct {
+			Choices []struct {
+				Message struct {
+					Content string `json:"content"`
+				} `json:"message"`
+			} `json:"choices"`
+		}
+		if err := json.Unmarshal(data, &r); err != nil || len(r.Choices) == 0 {
+			return "", fmt.Errorf("plan: bad openai response")
+		}
+		return r.Choices[0].Message.Content, nil
+	}
+	var r struct {
+		Content []struct {
+			Text string `json:"text"`
+		} `json:"content"`
+	}
+	if err := json.Unmarshal(data, &r); err != nil || len(r.Content) == 0 {
+		return "", fmt.Errorf("plan: bad anthropic response")
+	}
+	return r.Content[0].Text, nil
+}
