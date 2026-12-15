@@ -1,0 +1,185 @@
+// Package api exposes the CreatorsCut control plane over HTTP/JSON.
+// Every response uses the {success,data,message} envelope (AGENTS.md).
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"os"
+	"path/filepath"
+
+	"creatorscut/internal/jobs"
+)
+
+// envelope is the universal response shape.
+type envelope struct {
+	Success bool   `json:"success"`
+	Data    any    `json:"data"`
+	Message string `json:"message,omitempty"`
+}
+
+// Server holds dependencies for handlers.
+type Server struct {
+	Jobs *jobs.Manager
+	Mux  *http.ServeMux
+}
+
+func NewServer(m *jobs.Manager) *Server {
+	s := &Server{Jobs: m, Mux: http.NewServeMux()}
+	s.routes()
+	return s
+}
+
+func (s *Server) routes() {
+	s.Mux.HandleFunc("GET /health", s.health)
+	s.Mux.HandleFunc("POST /projects", s.createProject)
+	s.Mux.HandleFunc("GET /projects/{id}/jobs", s.listJobs)
+	s.Mux.HandleFunc("POST /projects/{id}/jobs", s.createJob)
+	s.Mux.HandleFunc("GET /jobs/{id}", s.getJob)
+	s.Mux.HandleFunc("GET /jobs/{id}/plan", s.getPlan)
+	s.Mux.HandleFunc("GET /jobs/{id}/facts", s.getFacts)
+	s.Mux.HandleFunc("POST /jobs/{id}/approve", s.approveJob)
+	s.Mux.HandleFunc("GET /jobs/{id}/video", s.getVideo)
+}
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.Mux.ServeHTTP(w, r)
+}
+
+func respond(w http.ResponseWriter, status int, data any, msg string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(envelope{Success: status < 400, Data: data, Message: msg})
+}
+
+func fail(w http.ResponseWriter, status int, msg string) {
+	respond(w, status, nil, msg)
+}
+
+func decode(r *http.Request, v any) error {
+	defer r.Body.Close()
+	return json.NewDecoder(r.Body).Decode(v)
+}
+
+func (s *Server) health(w http.ResponseWriter, r *http.Request) {
+	respond(w, 200, map[string]string{"status": "ok"}, "")
+}
+
+func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Name string `json:"name"`
+	}
+	if err := decode(r, &body); err != nil || body.Name == "" {
+		fail(w, 400, "name is required")
+		return
+	}
+	p, err := s.Jobs.CreateProject(body.Name)
+	if err != nil {
+		fail(w, 500, "could not create project")
+		return
+	}
+	respond(w, 201, p, "project created")
+}
+
+func (s *Server) createJob(w http.ResponseWriter, r *http.Request) {
+	projectID := r.PathValue("id")
+	var body struct {
+		SourcePath string `json:"source_path"`
+	}
+	if err := decode(r, &body); err != nil || body.SourcePath == "" {
+		fail(w, 400, "source_path is required")
+		return
+	}
+	j, err := s.Jobs.CreateJob(projectID, body.SourcePath)
+	if err != nil {
+		fail(w, 400, err.Error())
+		return
+	}
+	go s.Jobs.Run(context.Background(), j)
+	respond(w, 202, j, "job queued")
+}
+
+func (s *Server) listJobs(w http.ResponseWriter, r *http.Request) {
+	ids, err := s.Jobs.Store.List("job")
+	if err != nil {
+		fail(w, 500, "could not list jobs")
+		return
+	}
+	projectID := r.PathValue("id")
+	var items []*jobs.Job
+	for _, id := range ids {
+		j, err := s.Jobs.GetJob(id)
+		if err == nil && j.ProjectID == projectID {
+			items = append(items, j)
+		}
+	}
+	respond(w, 200, map[string]any{"items": items}, "")
+}
+
+func (s *Server) getJob(w http.ResponseWriter, r *http.Request) {
+	j, err := s.Jobs.GetJob(r.PathValue("id"))
+	if err != nil {
+		fail(w, 404, "job not found")
+		return
+	}
+	respond(w, 200, j, "")
+}
+
+func (s *Server) getPlan(w http.ResponseWriter, r *http.Request) {
+	s.artifact(w, r, "plan.json")
+}
+
+func (s *Server) getFacts(w http.ResponseWriter, r *http.Request) {
+	s.artifact(w, r, "facts.json")
+}
+
+// artifact serves a JSON artifact produced by the pipeline.
+func (s *Server) artifact(w http.ResponseWriter, r *http.Request, name string) {
+	j, err := s.Jobs.GetJob(r.PathValue("id"))
+	if err != nil {
+		fail(w, 404, "job not found")
+		return
+	}
+	path := filepath.Join(j.OutDir, name)
+	b, err := os.ReadFile(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			fail(w, 404, name+" not ready yet")
+			return
+		}
+		fail(w, 500, "could not read artifact")
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, _ = w.Write(b)
+}
+
+func (s *Server) approveJob(w http.ResponseWriter, r *http.Request) {
+	// Detached context: render outlives the HTTP request.
+	j, err := s.Jobs.Approve(context.Background(), r.PathValue("id"))
+	if err != nil {
+		fail(w, 409, err.Error())
+		return
+	}
+	respond(w, 200, j, "approved — rendering")
+}
+
+func (s *Server) getVideo(w http.ResponseWriter, r *http.Request) {
+	j, err := s.Jobs.GetJob(r.PathValue("id"))
+	if err != nil {
+		fail(w, 404, "job not found")
+		return
+	}
+	path := filepath.Join(j.OutDir, "preview.mp4")
+	if _, err := os.Stat(path); err != nil {
+		fail(w, 404, "video not ready")
+		return
+	}
+	w.Header().Set("Content-Type", "video/mp4")
+	http.ServeFile(w, r, path)
+}
+
+

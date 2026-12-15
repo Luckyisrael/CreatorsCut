@@ -1,0 +1,254 @@
+// Package jobs owns the job state machine and runs pipeline stages.
+// Stages are idempotent; status transitions are persisted through Store.
+package jobs
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"creatorscut/internal/store"
+	"creatorscut/pkg/facts"
+	"creatorscut/pkg/ir"
+	"creatorscut/workers/analyze"
+	"creatorscut/workers/ingest"
+	"creatorscut/workers/plan"
+	"creatorscut/workers/render"
+)
+
+// Status values follow the pipeline lifecycle.
+const (
+	StatusQueued          = "queued"
+	StatusIngesting       = "ingesting"
+	StatusAnalyzing       = "analyzing"
+	StatusAwaitingApproval = "awaiting_approval"
+	StatusRendering       = "rendering"
+	StatusDone            = "done"
+	StatusFailed          = "failed"
+)
+
+// Job is one render request against a project.
+type Job struct {
+	ID         string    `json:"id"`
+	ProjectID  string    `json:"project_id"`
+	SourcePath string    `json:"source_path"`
+	Status     string    `json:"status"`
+	Stage      string    `json:"stage,omitempty"`
+	WorkDir    string    `json:"work_dir"`
+	OutDir     string    `json:"out_dir"`
+	Error      string    `json:"error,omitempty"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
+}
+
+// Project groups jobs + artifacts.
+type Project struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// Manager creates jobs and executes the pipeline.
+type Manager struct {
+	Store    *store.Store
+	RootDir  string // base dir for work/out artifacts
+	Aspect   string
+	CapStyle string
+}
+
+func NewManager(st *store.Store, root string) *Manager {
+	return &Manager{Store: st, RootDir: root, Aspect: "9:16", CapStyle: "clean"}
+}
+
+// CreateProject persists a new project.
+func (m *Manager) CreateProject(name string) (*Project, error) {
+	p := &Project{
+		ID:        fmt.Sprintf("p_%d", time.Now().UnixNano()),
+		Name:      name,
+		CreatedAt: time.Now().UTC(),
+	}
+	if err := m.Store.Save("project", p.ID, p); err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+// CreateJob registers a job for srcPath under projectID.
+func (m *Manager) CreateJob(projectID, srcPath string) (*Job, error) {
+	if _, err := os.Stat(srcPath); err != nil {
+		return nil, fmt.Errorf("source not found: %w", err)
+	}
+	j := &Job{
+		ID:         fmt.Sprintf("j_%d", time.Now().UnixNano()),
+		ProjectID:  projectID,
+		SourcePath: srcPath,
+		Status:     StatusQueued,
+		WorkDir:    filepath.Join(m.RootDir, "work", projectID),
+		OutDir:     filepath.Join(m.RootDir, "out", projectID),
+		CreatedAt:  time.Now().UTC(),
+		UpdatedAt:  time.Now().UTC(),
+	}
+	if err := m.Store.Save("job", j.ID, j); err != nil {
+		return nil, err
+	}
+	return j, nil
+}
+
+// GetJob loads a job by id.
+func (m *Manager) GetJob(id string) (*Job, error) {
+	var j Job
+	if err := m.Store.Load("job", id, &j); err != nil {
+		return nil, err
+	}
+	return &j, nil
+}
+
+// Approve marks an awaiting_approval job as approved and kicks off render.
+func (m *Manager) Approve(ctx context.Context, id string) (*Job, error) {
+	j, err := m.GetJob(id)
+	if err != nil {
+		return nil, err
+	}
+	if j.Status != StatusAwaitingApproval {
+		return nil, fmt.Errorf("job %s not awaiting approval (status %s)", id, j.Status)
+	}
+	j.Status = StatusRendering
+	j.UpdatedAt = time.Now().UTC()
+	if err := m.Store.Save("job", j.ID, j); err != nil {
+		return nil, err
+	}
+	go m.runRender(ctx, j)
+	return j, nil
+}
+
+func (m *Manager) setStatus(j *Job, status, stage string) {
+	j.Status = status
+	j.Stage = stage
+	j.UpdatedAt = time.Now().UTC()
+	_ = m.Store.Save("job", j.ID, j)
+}
+
+func (m *Manager) fail(j *Job, err error) {
+	j.Status = StatusFailed
+	j.Error = err.Error()
+	j.UpdatedAt = time.Now().UTC()
+	_ = m.Store.Save("job", j.ID, j)
+}
+
+// Run executes ingest→analyze→plan synchronously up to the approval gate.
+// Render runs after Approve. Safe to call in a goroutine.
+func (m *Manager) Run(ctx context.Context, j *Job) {
+	defer func() {
+		if r := recover(); r != nil {
+			m.fail(j, fmt.Errorf("panic: %v", r))
+		}
+	}()
+	if err := os.MkdirAll(j.WorkDir, 0o755); err != nil {
+		m.fail(j, err)
+		return
+	}
+	if err := os.MkdirAll(j.OutDir, 0o755); err != nil {
+		m.fail(j, err)
+		return
+	}
+
+	m.setStatus(j, StatusIngesting, "ingest")
+	ing := &ingest.Stage{WorkDir: j.WorkDir}
+	io, err := ing.Run(ctx, j.SourcePath)
+	if err != nil {
+		m.fail(j, fmt.Errorf("ingest: %w", err))
+		return
+	}
+
+	m.setStatus(j, StatusAnalyzing, "analyze")
+	an := &analyze.Stage{WorkDir: j.WorkDir}
+	f, err := an.Run(ctx, io.Mezzanine)
+	if err != nil {
+		m.fail(j, fmt.Errorf("analyze: %w", err))
+		return
+	}
+	writeArtifact(j.OutDir, "facts.json", f)
+
+	m.setStatus(j, StatusAnalyzing, "plan")
+	pp := plan.Params{SrcKey: io.Mezzanine, Aspect: m.Aspect,
+		CaptionSt: m.CapStyle, CaptionOn: true}
+	var p *ir.Plan
+	if cfg := plan.FromEnv(); cfg != nil {
+		if lp, err := cfg.Generate(ctx, f, pp, ""); err == nil {
+			p = lp
+		}
+	}
+	if p == nil {
+		p, err = plan.Baseline(f, pp)
+		if err != nil {
+			m.fail(j, fmt.Errorf("plan: %w", err))
+			return
+		}
+	}
+	writeArtifact(j.OutDir, "plan.json", p)
+
+	m.setStatus(j, StatusAwaitingApproval, "awaiting_approval")
+}
+
+// runRender executes the render stage after approval.
+func (m *Manager) runRender(ctx context.Context, j *Job) {
+	defer func() {
+		if r := recover(); r != nil {
+			m.fail(j, fmt.Errorf("panic: %v", r))
+		}
+	}()
+	var p ir.Plan
+	var f facts.Facts
+	if err := readArtifact(j.OutDir, "plan.json", &p); err != nil {
+		m.fail(j, fmt.Errorf("load plan: %w", err))
+		return
+	}
+	if err := readArtifact(j.OutDir, "facts.json", &f); err != nil {
+		m.fail(j, fmt.Errorf("load facts: %w", err))
+		return
+	}
+	// Find the mezzanine: newest .mp4 in workdir root.
+	mezz, err := findMezzanine(j.WorkDir)
+	if err != nil {
+		m.fail(j, err)
+		return
+	}
+	rn := &render.Stage{WorkDir: filepath.Join(j.WorkDir, "render"),
+		Quality: render.Preview, MusicDir: os.Getenv("MUSIC_DIR")}
+	mp4 := filepath.Join(j.OutDir, "preview.mp4")
+	if err := rn.Run(ctx, mezz, &p, &f, mp4); err != nil {
+		m.fail(j, fmt.Errorf("render: %w", err))
+		return
+	}
+	m.setStatus(j, StatusDone, "done")
+}
+
+func writeArtifact(dir, name string, v any) {
+	_ = os.MkdirAll(dir, 0o755)
+	b, _ := json.MarshalIndent(v, "", "  ")
+	_ = os.WriteFile(filepath.Join(dir, name), b, 0o644)
+}
+
+func readArtifact(dir, name string, v any) error {
+	b, err := os.ReadFile(filepath.Join(dir, name))
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(b, v)
+}
+
+func findMezzanine(workDir string) (string, error) {
+	matches, _ := filepath.Glob(filepath.Join(workDir, "*.mp4"))
+	for _, m := range matches {
+		if filepath.Base(m) == "mezzanine.mp4" {
+			return m, nil
+		}
+	}
+	if len(matches) > 0 {
+		return matches[0], nil
+	}
+	return "", fmt.Errorf("no mezzanine found in %s", workDir)
+}
