@@ -67,17 +67,9 @@ func segmentMap(p *ir.Plan) timeMapFn {
 	}
 }
 
-// ExpectedDuration is the output length implied by the plan's segments.
+// ExpectedDuration is the output length implied by the plan.
 func ExpectedDuration(p *ir.Plan) float64 {
-	var d float64
-	for _, s := range p.FootageSegments() {
-		sp := s.Speed
-		if sp == 0 {
-			sp = 1
-		}
-		d += (s.Out - s.In) / sp
-	}
-	return d
+	return p.Duration()
 }
 
 // Run executes the render for the plan's first output. plan must already
