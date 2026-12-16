@@ -7,10 +7,38 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 
 	"creatorscut/pkg/facts"
 )
+
+// repoPath resolves a possibly-relative path (from env or defaults) against
+// the module root, so sidecar scripts work whether the process runs from the
+// repo root (cmd/pipeline) or a package dir (go test).
+func repoPath(rel string) string {
+	if rel == "" || filepath.IsAbs(rel) {
+		return rel
+	}
+	if _, err := os.Stat(rel); err == nil {
+		return rel
+	}
+	_, file, _, ok := runtime.Caller(0)
+	if !ok {
+		return rel
+	}
+	dir := filepath.Dir(file)
+	for {
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			return filepath.Join(dir, rel)
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return rel
+		}
+		dir = parent
+	}
+}
 
 // sidecarJSON mirrors media_analyze.py output.
 type sidecarJSON struct {
@@ -28,13 +56,13 @@ func (s *Stage) runSidecar(ctx context.Context, video, wav string, f *facts.Fact
 	if py == "" {
 		return nil
 	}
-	script := os.Getenv("SIDECAR_SCRIPT")
+	script := repoPath(os.Getenv("SIDECAR_SCRIPT"))
 	if script == "" {
-		script = "sidecars/analyze/media_analyze.py"
+		script = repoPath("sidecars/analyze/media_analyze.py")
 	}
-	models := os.Getenv("SIDECAR_MODELS")
+	models := repoPath(os.Getenv("SIDECAR_MODELS"))
 	if models == "" {
-		models = "sidecars/models"
+		models = repoPath("sidecars/models")
 	}
 
 	out := filepath.Join(s.WorkDir, "sidecar.json")

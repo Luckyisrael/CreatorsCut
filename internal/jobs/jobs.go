@@ -215,7 +215,8 @@ func (m *Manager) Run(ctx context.Context, j *Job) {
 
 	m.setStatus(j, StatusAnalyzing, "plan")
 	pp := plan.Params{SrcKey: io.Mezzanine, Aspect: m.Aspect,
-		CaptionSt: m.CapStyle, CaptionOn: true, Scenes: true}
+		CaptionSt: m.CapStyle, CaptionOn: true, Scenes: true,
+		AssetsManifest: plan.AssetManifest(os.Getenv("MUSIC_DIR"), os.Getenv("SFX_DIR"))}
 	var p *ir.Plan
 	if cfg := plan.FromEnv(); cfg != nil {
 		if lp, err := cfg.Generate(ctx, f, pp, plan.DoctrineFromEnv()); err == nil {
@@ -265,11 +266,12 @@ func (m *Manager) runRender(ctx context.Context, j *Job) {
 			hq = "delivery"
 		}
 		opts := composition.RenderOpts{
-			WorkDir:   filepath.Join(j.WorkDir, "hf"),
-			HFQuality: hq,
-			Timeout:   3 * time.Hour,
-			MusicDir:  os.Getenv("MUSIC_DIR"),
-			SfxDir:    os.Getenv("SFX_DIR"),
+			WorkDir:    filepath.Join(j.WorkDir, "hf"),
+			HFQuality:  hq,
+			Timeout:    3 * time.Hour,
+			MusicDir:   os.Getenv("MUSIC_DIR"),
+			SfxDir:     os.Getenv("SFX_DIR"),
+			VoiceSpans: composition.SpeechSpans(f.Transcript.Words, 0.6),
 		}
 		for _, o := range p.Meta.Outputs {
 			dst := filepath.Join(j.OutDir, "render-"+strings.ReplaceAll(o.Aspect, ":", "x")+".mp4")
@@ -284,7 +286,7 @@ func (m *Manager) runRender(ctx context.Context, j *Job) {
 		}
 	} else {
 		rn := &render.Stage{WorkDir: filepath.Join(j.WorkDir, "render"),
-			Quality: m.quality(), MusicDir: os.Getenv("MUSIC_DIR")}
+			Quality: m.quality(), MusicDir: os.Getenv("MUSIC_DIR"), SfxDir: os.Getenv("SFX_DIR")}
 		if len(p.Meta.Outputs) > 1 {
 			rendered, err = rn.RunAll(ctx, mezz, &p, &f, j.OutDir)
 		} else {

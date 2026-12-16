@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"creatorscut/pkg/facts"
 	"creatorscut/pkg/ir"
 )
 
@@ -41,8 +42,12 @@ func TestMuxAudioSmoke(t *testing.T) {
 	if os.Getenv("CC_TEST_SFX") == "" {
 		sfx = nil
 	}
+	var spans []facts.Interval
+	if os.Getenv("CC_TEST_SPANS") != "" {
+		spans = []facts.Interval{{Start: 0.5, End: 3.5}}
+	}
 	dst := filepath.Join(t.TempDir(), "out.mp4")
-	if err := muxAudio(context.Background(), src, proj, video, dst, music, sfx); err != nil {
+	if err := muxAudio(context.Background(), src, proj, video, dst, music, sfx, spans); err != nil {
 		t.Fatal(err)
 	}
 	if st, err := os.Stat(dst); err != nil || st.Size() < 10000 {

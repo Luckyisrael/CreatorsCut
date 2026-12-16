@@ -8,9 +8,9 @@ import (
 	"strconv"
 	"strings"
 
+	"creatorscut/pkg/facts"
 	"creatorscut/pkg/ir"
 	"creatorscut/pkg/media"
-	"creatorscut/workers/render"
 )
 
 // Render produces the final mp4 for one output: HyperFrames renders the
@@ -23,8 +23,18 @@ func Render(ctx context.Context, src string, p *ir.Plan, out ir.Output, dst, wor
 	if len(p.Scenes) == 0 {
 		return fmt.Errorf("composition: plan has no scenes")
 	}
+	// Resolve audio assets first: the music bed's beat grid snaps card
+	// durations before the project is built.
+	music, sfx := resolveAssets(ctx, workDir, p, opts)
+	plan := *p
+	if music != "" {
+		if beats, err := media.BeatTimes(ctx, music); err == nil {
+			plan.Scenes = snapScenesToBeats(plan.Scenes, beats)
+		}
+	}
+
 	projDir := filepath.Join(workDir, "hf-"+strings.ReplaceAll(out.Aspect, ":", "x"))
-	proj, err := BuildProject(projDir, p, src, out)
+	proj, err := BuildProject(projDir, &plan, src, out)
 	if err != nil {
 		return err
 	}
@@ -32,17 +42,8 @@ func Render(ctx context.Context, src string, p *ir.Plan, out ir.Output, dst, wor
 	if err := RunHyperFrames(ctx, projDir, raw, opts); err != nil {
 		return err
 	}
-	music := ""
-	var sfx []sfxClip
-	if p.Audio != nil {
-		music = render.MusicFile(opts.MusicDir, p.Audio.Music)
-		for _, e := range p.Audio.SFX {
-			if f := sfxFile(opts.SfxDir, e.Name); f != "" {
-				sfx = append(sfx, sfxClip{path: f, at: e.At})
-			}
-		}
-	}
-	if err := muxAudio(ctx, src, proj, raw, dst, music, sfx); err != nil {
+	spans := outputSpans(opts.VoiceSpans, proj)
+	if err := muxAudio(ctx, src, proj, raw, dst, music, sfx, spans); err != nil {
 		return fmt.Errorf("composition audio: %w", err)
 	}
 	if _, err := os.Stat(dst); err != nil {
@@ -57,37 +58,11 @@ type sfxClip struct {
 	at   float64
 }
 
-// sfxFile resolves an event name to an audio file under dir: exact path,
-// then dir/name, then the first dir/name.* match. Empty dir or no match
-// returns "" — missing SFX must never fail a render.
-func sfxFile(dir, name string) string {
-	if dir == "" || name == "" {
-		return ""
-	}
-	if filepath.IsAbs(name) {
-		if _, err := os.Stat(name); err == nil {
-			return name
-		}
-		return ""
-	}
-	for _, cand := range []string{name, name + ".wav", name + ".mp3", name + ".m4a", name + ".ogg"} {
-		p := filepath.Join(dir, cand)
-		if _, err := os.Stat(p); err == nil {
-			return p
-		}
-	}
-	matches, _ := filepath.Glob(filepath.Join(dir, name+".*"))
-	if len(matches) > 0 {
-		return matches[0]
-	}
-	return ""
-}
-
 // muxAudio builds the output audio track: footage scenes play their source
 // range (retimed), card/mute scenes contribute silence, then music ducks
 // under the voice bus, SFX land at their timestamps, and loudnorm finishes.
 // Video is stream-copied from the HyperFrames render.
-func muxAudio(ctx context.Context, src string, proj *Project, videoPath, dst, music string, sfx []sfxClip) error {
+func muxAudio(ctx context.Context, src string, proj *Project, videoPath, dst, music string, sfx []sfxClip, spans []facts.Interval) error {
 	probe, err := media.FFProbe(ctx, src)
 	if err != nil {
 		return err
@@ -137,17 +112,26 @@ func muxAudio(ctx context.Context, src string, proj *Project, videoPath, dst, mu
 	fc.WriteString(strings.Join(refs, ""))
 	fc.WriteString(fmt.Sprintf(" concat=n=%d:v=0:a=1 [acat];", n))
 	// Final bus: voice always leads (amix duration=first bounds the mix),
-	// ducked music and SFX are beds mixed in beside it.
+	// the music bed and SFX are beds mixed in beside it.
 	voice := "[acat]"
 	var beds []string
 	sfxBase := 2 // input index of the first sfx file
 	if music != "" {
 		sfxBase = 3
-		fc.WriteString("[2:a]aformat=sample_rates=48000:channel_layouts=stereo,volume=0.14,apad[mus];" +
-			"[acat]asplit=2[voice][key];" +
-			"[mus][key]sidechaincompress=threshold=0.02:ratio=8:attack=20:release=400[duck];")
-		voice = "[voice]"
-		beds = append(beds, "[duck]")
+		// Transcript-driven ducking (HF audio-duck doctrine) beats reactive
+		// sidechain compression: exact speech spans, full level in gaps.
+		// Falls back to the compressor when spans are absent or too many.
+		if expr := duckExpr(spans, 600); expr != "" {
+			fc.WriteString("[2:a]aformat=sample_rates=48000:channel_layouts=stereo," +
+				"volume=0.14,volume='" + expr + "':eval=frame,apad[mus];")
+			beds = append(beds, "[mus]")
+		} else {
+			fc.WriteString("[2:a]aformat=sample_rates=48000:channel_layouts=stereo,volume=0.14,apad[mus];" +
+				"[acat]asplit=2[voice][key];" +
+				"[mus][key]sidechaincompress=threshold=0.02:ratio=8:attack=20:release=400[duck];")
+			voice = "[voice]"
+			beds = append(beds, "[duck]")
+		}
 	}
 	for j, s := range sfx {
 		ms := int(s.at * 1000)

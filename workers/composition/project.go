@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"creatorscut/pkg/ir"
+	"creatorscut/pkg/media"
 )
 
 // mediaAsset is the project-relative path scenes reference for footage.
@@ -68,7 +69,7 @@ func BuildProject(dir string, p *ir.Plan, src string, out ir.Output) (*Project, 
 
 	meta := fmt.Sprintf(`{"id":"creatorscut-%d","name":"creatorscut render","createdAt":"%s"}`,
 		out.Width, "2026-01-01T00:00:00.000Z")
-	pkg := `{"name":"creatorscut-render","private":true,"type":"module","scripts":{"render":"npx --yes hyperframes@` + hfVersion + ` render"}}` + "\n"
+	pkg := `{"name":"creatorscut-render","private":true,"type":"module","scripts":{"render":"npx --yes hyperframes@` + media.HFVersion + ` render"}}` + "\n"
 
 	files := map[string]string{
 		"package.json":     pkg,

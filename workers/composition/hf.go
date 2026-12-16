@@ -14,11 +14,13 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"creatorscut/pkg/facts"
+	"creatorscut/pkg/media"
 )
 
-// hfVersion pins the HyperFrames CLI so projects render identically over
-// time. Bump deliberately, never float.
-const hfVersion = "0.10.21"
+// hfVersion is pinned via pkg/media.HFVersion — one source for every
+// hyperframes CLI call in the repo.
 
 // RenderOpts controls one composition render.
 type RenderOpts struct {
@@ -36,6 +38,11 @@ type RenderOpts struct {
 	// SfxDir resolves plan.Audio.SFX event names to audio files (name or
 	// name.* under the dir). Empty disables sound effects.
 	SfxDir string
+	// VoiceSpans are merged speech intervals in SOURCE seconds
+	// (SpeechSpans(f.Transcript.Words, 0.6)). When present, the music bed
+	// ducks deterministically under narration instead of sidechain
+	// compression. Empty falls back to the compressor.
+	VoiceSpans []facts.Interval
 }
 
 // RunHyperFrames executes the pinned CLI inside projectDir.
@@ -49,7 +56,7 @@ func RunHyperFrames(ctx context.Context, projectDir, outPath string, opts Render
 	if bin == "" {
 		bin = "npx"
 	}
-	args := []string{"--yes", "hyperframes@" + hfVersion, "render",
+	args := []string{"--yes", "hyperframes@" + media.HFVersion, "render",
 		"--quality", hfQuality(opts.HFQuality), "-o", outPath}
 	if w := os.Getenv("HYPERFRAMES_WORKERS"); w != "" {
 		args = append(args, "--workers", w)
