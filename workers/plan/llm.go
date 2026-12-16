@@ -171,17 +171,16 @@ Schema:
 Scene kinds (scenes play IN ORDER on the output timeline):
 - footage: {"kind":"footage","src":"SRC","in":0.0,"out":1.0,"speed":1.0,"layout":"full","audio":"voice_full","transition":"cut","reason":"why"}
   in/out are SOURCE seconds; output span = (out-in)/speed. layout: full|pip|split|panel (default full).
-- card: {"kind":"card","component":"ID","text":"...","items":["..."],"dur":2.5,"reason":"why"}
+- card: {"kind":"card","component":"ID","text":"...","items":["..."],"dur":2.5,"transition":"cut","reason":"why"}
   A designed graphic scene with NO footage. dur is output seconds (1.5–4 typical).
-- composite: {"kind":"composite","component":"ID","src":"SRC","in":0.0,"out":1.0,"dur":3.0,"text":"...","items":[...],"audio":"voice_pip","reason":"why"}
+- composite: {"kind":"composite","component":"ID","src":"SRC","in":0.0,"out":1.0,"dur":3.0,"text":"...","items":[...],"audio":"voice_pip","transition":"cut","reason":"why"}
   Footage plays while graphics overlay it. dur is output seconds; in/out are source seconds.
 
-Components (card + composite):
-- text_card: big centered statement. text=headline; items=optional supporting lines.
-- list_card: checklist. text=optional title; items=3–6 short lines.
-- quote_card: text=the quote; items[0]=optional attribution.
-- title_card / end_card: text=title; items[0]=optional subtitle.
-- caption_band (composite only): footage + text strip near the bottom.
+transition: "cut" (default, hard cut) or "fade" (dip through black at both ends — use on bigger beat changes, not every scene).
+
+Components (card + composite) — pick by name:
+` + ir.ComponentCatalogText() + `
+caption_band is composite-only (footage + text strip). Unknown component names fall back to text_card.
 
 Directing rules:
 - Total output ~30–90s. REQUIRED STRUCTURE: open on a 3–6s footage hook, then alternate — footage block (2–4 scenes) → card/composite → footage block → card → close on footage or end_card.

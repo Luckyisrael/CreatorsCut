@@ -125,42 +125,58 @@ func compositeBody(s ir.Scene, durW, durH int) string {
 // sceneJS builds the GSAP timeline. Kinetic but restrained: content arrives,
 // holds, and leaves — motion performs, never breathes.
 func sceneJS(s ir.Scene) string {
-	if s.Kind == ir.SceneFootage || s.Kind == ir.SceneComposite {
-		return `const tl=gsap.timeline({paused:true});`
-	}
 	d := sceneDur(s)
+	if s.Kind == ir.SceneFootage || s.Kind == ir.SceneComposite {
+		return `const tl=gsap.timeline({paused:true});` + seamFade(s, d)
+	}
 	enter := minf(0.5, d*0.25)
 	var b strings.Builder
 	b.WriteString(`const tl=gsap.timeline({paused:true});`)
-	if isTyped(s.Component) {
+	if isTyped(s) {
 		// Typewriter: each word fades in on its own beat, caret blinks at end.
-		n := len(strings.Fields(s.Text))
+		title, items := cardParts(s)
+		n := len(strings.Fields(title))
 		span := minf(0.09, (d-1.0)/float64(max(n, 1)))
 		for i := 0; i < n; i++ {
 			b.WriteString(fmt.Sprintf(`tl.fromTo("#ty-w-%d",{opacity:0},{opacity:1,duration:0.01},%s);`,
 				i, fnum(0.3+float64(i)*span)))
 		}
-		if len(s.Items) > 0 {
+		if len(items) > 0 {
 			b.WriteString(fmt.Sprintf(`tl.fromTo("#ty-sub",{opacity:0,y:14},{opacity:1,y:0,duration:%s,ease:"power3.out"},%s);`,
 				fnum(enter), fnum(0.3+float64(n)*span)))
 		}
 		b.WriteString(`tl.to("#ty-caret",{opacity:0,duration:0.01},` + fnum(d-0.2) + `);`)
-		return b.String()
+		return b.String() + seamFade(s, d)
 	}
 	for _, sel := range entranceSelectors(s) {
 		b.WriteString(fmt.Sprintf(`tl.fromTo("%s",{opacity:0,y:26},{opacity:1,y:0,duration:%s,ease:"power3.out"},0.15);`, sel, fnum(enter)))
 	}
-	return b.String()
+	return b.String() + seamFade(s, d)
 }
 
-func isTyped(component string) bool {
-	return component == "typed_card" || component == "typed_sentence"
+// seamFade adds a dip-through fade on the scene root when the scene asks for
+// a "fade" (or "dip") transition — the cheap seam-craft move between hard
+// cuts. "cut" (default) emits nothing.
+func seamFade(s ir.Scene, d float64) string {
+	if s.Transition != "fade" && s.Transition != "dip" {
+		return ""
+	}
+	if d < 0.8 {
+		return ""
+	}
+	fd := minf(0.3, d*0.2)
+	return fmt.Sprintf(`tl.fromTo("#root",{opacity:0},{opacity:1,duration:%s,ease:"power1.out"},0);tl.to("#root",{opacity:0,duration:%s,ease:"power1.in"},%s);`,
+		fnum(fd), fnum(fd), fnum(d-fd))
+}
+
+func isTyped(s ir.Scene) bool {
+	return ir.CanonicalComponent(s.Component) == "typed_card"
 }
 
 func entranceSelectors(s ir.Scene) []string {
 	title, items := cardParts(s)
-	switch s.Component {
-	case "list_card", "checklist":
+	switch ir.CanonicalComponent(s.Component) {
+	case "list_card":
 		var sels []string
 		if title != "" {
 			sels = append(sels, "#lc-title")
@@ -169,7 +185,7 @@ func entranceSelectors(s ir.Scene) []string {
 			sels = append(sels, fmt.Sprintf("#lc-item-%d", i))
 		}
 		return sels
-	case "quote_card", "quote":
+	case "quote_card":
 		sels := []string{"#qc-quote"}
 		if len(items) > 0 {
 			sels = append(sels, "#qc-attr")
@@ -181,10 +197,10 @@ func entranceSelectors(s ir.Scene) []string {
 			sels = append(sels, "#tc-sub")
 		}
 		return sels
-	case "stat_card", "stat":
+	case "stat_card":
 		sels := []string{"#st-num", "#st-label"}
 		return sels
-	case "steps_card", "steps":
+	case "steps_card":
 		sels := []string{}
 		if title != "" {
 			sels = append(sels, "#sp-title")
@@ -193,7 +209,7 @@ func entranceSelectors(s ir.Scene) []string {
 			sels = append(sels, fmt.Sprintf("#sp-row-%d", i))
 		}
 		return sels
-	case "pills_card", "pills", "framework":
+	case "pills_card":
 		sels := []string{}
 		if title != "" {
 			sels = append(sels, "#pp-title")

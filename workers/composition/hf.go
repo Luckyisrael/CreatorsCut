@@ -33,6 +33,9 @@ type RenderOpts struct {
 	// MusicDir resolves plan.Audio.Music ids to audio files, same contract
 	// as workers/render Stage.MusicDir. Empty disables the music bed.
 	MusicDir string
+	// SfxDir resolves plan.Audio.SFX event names to audio files (name or
+	// name.* under the dir). Empty disables sound effects.
+	SfxDir string
 }
 
 // RunHyperFrames executes the pinned CLI inside projectDir.
