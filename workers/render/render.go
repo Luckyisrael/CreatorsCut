@@ -153,16 +153,25 @@ func codecArgs(q Quality) []string {
 
 // musicPath resolves plan.Audio.Music to a file under MusicDir.
 func (s *Stage) musicPath(p *ir.Plan) (string, error) {
-	if p.Audio == nil || p.Audio.Music == "" || s.MusicDir == "" {
+	if p.Audio == nil {
 		return "", nil
 	}
+	return MusicFile(s.MusicDir, p.Audio.Music), nil
+}
+
+// MusicFile resolves a music id to a file under dir
+// (<id>.mp3|wav|m4a|aac). Empty dir or id, or a missing asset, yields "".
+func MusicFile(dir, id string) string {
+	if id == "" || dir == "" {
+		return ""
+	}
 	for _, ext := range []string{".mp3", ".wav", ".m4a", ".aac"} {
-		cand := filepath.Join(s.MusicDir, p.Audio.Music+ext)
+		cand := filepath.Join(dir, id+ext)
 		if _, err := os.Stat(cand); err == nil {
-			return cand, nil
+			return cand
 		}
 	}
-	return "", nil // music requested but asset missing — render without it
+	return ""
 }
 
 // buildGraph produces the filter_complex string. Video: per-segment

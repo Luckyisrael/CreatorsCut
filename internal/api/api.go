@@ -47,6 +47,7 @@ func (s *Server) routes() {
 	s.Mux.HandleFunc("POST /jobs/{id}/reject", s.rejectJob)
 	s.Mux.HandleFunc("GET /jobs/{id}/review", s.getReview)
 	s.Mux.HandleFunc("GET /jobs/{id}/thumb/{name}", s.getThumb)
+	s.Mux.HandleFunc("GET /jobs/{id}/story/{name}", s.getStory)
 	s.Mux.HandleFunc("GET /jobs/{id}/video", s.getVideo)
 	s.Mux.HandleFunc("GET /jobs/{id}/videos", s.listVideos)
 	s.Mux.HandleFunc("POST /projects/{id}/uploads", s.createUpload)

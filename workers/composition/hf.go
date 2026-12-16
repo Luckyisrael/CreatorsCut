@@ -30,6 +30,9 @@ type RenderOpts struct {
 	BrowserPath string
 	// Timeout bounds the whole render; 0 means no extra bound (ctx rules).
 	Timeout time.Duration
+	// MusicDir resolves plan.Audio.Music ids to audio files, same contract
+	// as workers/render Stage.MusicDir. Empty disables the music bed.
+	MusicDir string
 }
 
 // RunHyperFrames executes the pinned CLI inside projectDir.

@@ -151,6 +151,7 @@ func main() {
 			WorkDir:   filepath.Join(*work, "hf"),
 			HFQuality: hq,
 			Timeout:   3 * time.Hour,
+			MusicDir:  os.Getenv("MUSIC_DIR"),
 		}
 		for _, o := range p.Meta.Outputs {
 			dst := filepath.Join(out, "render-"+strings.ReplaceAll(o.Aspect, ":", "x")+".mp4")

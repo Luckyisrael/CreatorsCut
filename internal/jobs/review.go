@@ -10,6 +10,7 @@ import (
 	"creatorscut/pkg/facts"
 	"creatorscut/pkg/ir"
 	"creatorscut/pkg/media"
+	"creatorscut/workers/composition"
 )
 
 // ReviewSegment is one cut-list row for the approval UI: where it comes
@@ -28,6 +29,7 @@ type ReviewSegment struct {
 	Reason     string  `json:"reason,omitempty"`
 	Transition string  `json:"transition,omitempty"`
 	ThumbURL   string  `json:"thumb_url,omitempty"`
+	StoryURL   string  `json:"story_url,omitempty"` // composed-scene preview (scene plans)
 }
 
 // Review is the plan-review payload the approval screen consumes.
@@ -71,6 +73,9 @@ func (m *Manager) Review(j *Job) (*Review, error) {
 	if err := m.ensureThumbs(j, &p, mezz); err != nil {
 		return nil, err
 	}
+	// Storyboard frames are best-effort: a missing browser/CLI must not
+	// break the approval payload — rows just lack story_url.
+	_ = m.ensureStoryboards(j, &p, mezz)
 
 	r := &Review{
 		JobID: j.ID, Status: j.Status,
@@ -100,6 +105,9 @@ func (m *Manager) Review(j *Job) (*Review, error) {
 		}
 		if row.hasFootage {
 			rs.ThumbURL = fmt.Sprintf("/jobs/%s/thumb/seg-%03d.jpg", j.ID, i)
+		}
+		if len(p.Scenes) > 0 {
+			rs.StoryURL = fmt.Sprintf("/jobs/%s/story/scene-%03d.png", j.ID, i)
 		}
 		r.Segments = append(r.Segments, rs)
 		outT += row.dur
@@ -152,6 +160,46 @@ func (m *Manager) ThumbPath(j *Job, i int) (string, error) {
 	path := filepath.Join(j.OutDir, "thumbs", fmt.Sprintf("seg-%03d.jpg", i))
 	if _, err := os.Stat(path); err != nil {
 		return "", fmt.Errorf("thumb not found")
+	}
+	return path, nil
+}
+
+// ensureStoryboards captures one composed-frame PNG per scene for scene
+// plans, cached under OutDir/story/. No-op for segment plans or when the
+// full set already exists.
+func (m *Manager) ensureStoryboards(j *Job, p *ir.Plan, mezz string) error {
+	if len(p.Scenes) == 0 {
+		return nil
+	}
+	dir := filepath.Join(j.OutDir, "story")
+	if _, err := os.Stat(filepath.Join(dir, fmt.Sprintf("scene-%03d.png", len(p.Scenes)-1))); err == nil {
+		return nil // complete set already cached
+	}
+	if len(p.Meta.Outputs) == 0 {
+		return fmt.Errorf("storyboard: plan has no outputs")
+	}
+	frames, err := composition.Storyboard(context.Background(), mezz, p,
+		p.Meta.Outputs[0], filepath.Join(j.WorkDir, "story"), dir, composition.RenderOpts{
+			HFQuality: "draft",
+			Timeout:   15 * time.Minute,
+		})
+	if err != nil {
+		return err
+	}
+	for i, src := range frames {
+		dst := filepath.Join(dir, fmt.Sprintf("scene-%03d.png", i))
+		if err := os.Rename(src, dst); err != nil {
+			return fmt.Errorf("storyboard rename %d: %w", i, err)
+		}
+	}
+	return nil
+}
+
+// StoryPath resolves a cached storyboard frame for scene i.
+func (m *Manager) StoryPath(j *Job, i int) (string, error) {
+	path := filepath.Join(j.OutDir, "story", fmt.Sprintf("scene-%03d.png", i))
+	if _, err := os.Stat(path); err != nil {
+		return "", fmt.Errorf("storyboard not found")
 	}
 	return path, nil
 }

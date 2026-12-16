@@ -26,6 +26,7 @@ func sceneFile(s ir.Scene, id string, durW, durH int) string {
 #root{position:absolute;inset:0;width:%dpx;height:%dpx;overflow:hidden;background:%s}
 .clip{position:absolute;inset:0}
 %s
+%s
 </style>
 <div id="root" data-composition-id="%s" data-width="%d" data-height="%d">
 %s
@@ -36,7 +37,7 @@ window.__timelines["%s"]=tl;tl.seek(0);
 </script>
 </template>
 </body>
-</html>`, durW, durH, brandGround, baseCSS,
+</html>`, durW, durH, brandGround, baseCSS, cardCSS,
 		id, durW, durH, body, sceneJS(s), id)
 }
 
@@ -121,76 +122,6 @@ func compositeBody(s ir.Scene, durW, durH int) string {
 		fnum(d-0.4), html.EscapeString(text))
 }
 
-// cardBody dispatches on component id; unknown components degrade to a
-// generic text card so content is never silently dropped.
-func cardBody(s ir.Scene, durW, durH int) string {
-	title := s.Text
-	if title == "" && len(s.Items) > 0 {
-		title = s.Items[0]
-	}
-	items := s.Items
-	if title != "" && len(items) > 0 && items[0] == title {
-		items = items[1:]
-	}
-	switch s.Component {
-	case "list_card", "checklist":
-		return listCard(title, items, durW)
-	case "quote_card", "quote":
-		return quoteCard(title, items, durW)
-	case "title_card", "end_card":
-		return titleCard(title, items, durW, s.Component == "end_card")
-	default:
-		return textCard(title, items, durW)
-	}
-}
-
-func textCard(title string, items []string, durW int) string {
-	var b strings.Builder
-	b.WriteString(`<div class="card-wrap"><div class="accent-bar" id="cb-bar"></div>`)
-	b.WriteString(fmt.Sprintf(`<div class="card-title" id="cb-title" style="font-size:%dpx">%s</div>`, titleSize(durW), html.EscapeString(title)))
-	for i, it := range items {
-		b.WriteString(fmt.Sprintf(`<div class="card-sub" id="cb-sub-%d" style="margin-top:%s">%s</div>`, i, pct(float64(3+i)), html.EscapeString(it)))
-	}
-	b.WriteString(`</div>`)
-	return b.String()
-}
-
-func listCard(title string, items []string, durW int) string {
-	var b strings.Builder
-	b.WriteString(`<div class="card-wrap" style="align-items:flex-start;left:12%;right:12%">`)
-	if title != "" {
-		b.WriteString(fmt.Sprintf(`<div class="card-title" id="lc-title" style="font-size:%dpx;align-self:center">%s</div>`, titleSize(durW)*3/4, html.EscapeString(title)))
-	}
-	b.WriteString(`<div class="card-items">`)
-	for i, it := range items {
-		b.WriteString(fmt.Sprintf(`<div class="card-item" id="lc-item-%d"><span class="tick">✓</span><span>%s</span></div>`, i, html.EscapeString(it)))
-	}
-	b.WriteString(`</div></div>`)
-	return b.String()
-}
-
-func quoteCard(title string, items []string, durW int) string {
-	attr := ""
-	if len(items) > 0 {
-		attr = fmt.Sprintf(`<div class="card-sub" id="qc-attr" style="font-style:italic">— %s</div>`, html.EscapeString(items[0]))
-	}
-	return fmt.Sprintf(`<div class="card-wrap"><div class="card-title" id="qc-quote" style="font-size:%dpx;font-weight:600;font-style:italic;text-transform:none;line-height:1.3">“%s”</div>%s</div>`,
-		titleSize(durW)*4/5, html.EscapeString(title), attr)
-}
-
-func titleCard(title string, items []string, durW int, end bool) string {
-	sub := ""
-	if len(items) > 0 {
-		sub = fmt.Sprintf(`<div class="card-sub" id="tc-sub">%s</div>`, html.EscapeString(items[0]))
-	}
-	label := "TITLE"
-	if end {
-		label = "END"
-	}
-	return fmt.Sprintf(`<div class="card-wrap"><div class="card-sub" id="tc-label" style="letter-spacing:.35em;font-size:%dpx;color:%s">%s</div><div class="card-title" id="tc-title" style="font-size:%dpx">%s</div>%s</div>`,
-		titleSize(durW)/4, brandAccent, label, titleSize(durW)*5/4, html.EscapeString(title), sub)
-}
-
 // sceneJS builds the GSAP timeline. Kinetic but restrained: content arrives,
 // holds, and leaves — motion performs, never breathes.
 func sceneJS(s ir.Scene) string {
@@ -201,38 +132,79 @@ func sceneJS(s ir.Scene) string {
 	enter := minf(0.5, d*0.25)
 	var b strings.Builder
 	b.WriteString(`const tl=gsap.timeline({paused:true});`)
+	if isTyped(s.Component) {
+		// Typewriter: each word fades in on its own beat, caret blinks at end.
+		n := len(strings.Fields(s.Text))
+		span := minf(0.09, (d-1.0)/float64(max(n, 1)))
+		for i := 0; i < n; i++ {
+			b.WriteString(fmt.Sprintf(`tl.fromTo("#ty-w-%d",{opacity:0},{opacity:1,duration:0.01},%s);`,
+				i, fnum(0.3+float64(i)*span)))
+		}
+		if len(s.Items) > 0 {
+			b.WriteString(fmt.Sprintf(`tl.fromTo("#ty-sub",{opacity:0,y:14},{opacity:1,y:0,duration:%s,ease:"power3.out"},%s);`,
+				fnum(enter), fnum(0.3+float64(n)*span)))
+		}
+		b.WriteString(`tl.to("#ty-caret",{opacity:0,duration:0.01},` + fnum(d-0.2) + `);`)
+		return b.String()
+	}
 	for _, sel := range entranceSelectors(s) {
 		b.WriteString(fmt.Sprintf(`tl.fromTo("%s",{opacity:0,y:26},{opacity:1,y:0,duration:%s,ease:"power3.out"},0.15);`, sel, fnum(enter)))
 	}
 	return b.String()
 }
 
+func isTyped(component string) bool {
+	return component == "typed_card" || component == "typed_sentence"
+}
+
 func entranceSelectors(s ir.Scene) []string {
+	title, items := cardParts(s)
 	switch s.Component {
 	case "list_card", "checklist":
 		var sels []string
-		if s.Text != "" || len(s.Items) > 0 {
+		if title != "" {
 			sels = append(sels, "#lc-title")
 		}
-		for i := range s.Items {
+		for i := range items {
 			sels = append(sels, fmt.Sprintf("#lc-item-%d", i))
 		}
 		return sels
 	case "quote_card", "quote":
 		sels := []string{"#qc-quote"}
-		if len(s.Items) > 0 {
+		if len(items) > 0 {
 			sels = append(sels, "#qc-attr")
 		}
 		return sels
 	case "title_card", "end_card":
 		sels := []string{"#tc-label", "#tc-title"}
-		if len(s.Items) > 0 {
+		if len(items) > 0 {
 			sels = append(sels, "#tc-sub")
+		}
+		return sels
+	case "stat_card", "stat":
+		sels := []string{"#st-num", "#st-label"}
+		return sels
+	case "steps_card", "steps":
+		sels := []string{}
+		if title != "" {
+			sels = append(sels, "#sp-title")
+		}
+		for i := range items {
+			sels = append(sels, fmt.Sprintf("#sp-row-%d", i))
+		}
+		return sels
+	case "pills_card", "pills", "framework":
+		sels := []string{}
+		if title != "" {
+			sels = append(sels, "#pp-title")
+		}
+		for i := range items {
+			sels = append(sels, fmt.Sprintf("#pp-pill-%d", i))
 		}
 		return sels
 	default:
 		sels := []string{"#cb-bar", "#cb-title"}
-		for i := range s.Items {
+		for i := range items {
 			sels = append(sels, fmt.Sprintf("#cb-sub-%d", i))
 		}
 		return sels
