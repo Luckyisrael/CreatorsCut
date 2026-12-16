@@ -36,7 +36,7 @@ func CompareVariants(ctx context.Context, src string, p *ir.Plan, out ir.Output,
 				grade = resolved
 			}
 		}
-		if _, err := BuildProject(vdir, p, src, out, grade); err != nil {
+		if _, err := BuildProject(vdir, p, src, out, grade, opts.AssetsDir); err != nil {
 			return "", fmt.Errorf("compare variant %d: %w", i, err)
 		}
 		dirs = append(dirs, vdir)

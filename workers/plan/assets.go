@@ -35,6 +35,45 @@ func AssetManifest(musicDir, sfxDir string) string {
 	return b.String()
 }
 
+// imageExts are the still formats image scenes can render.
+var imageExts = map[string]bool{
+	".png": true, ".jpg": true, ".jpeg": true, ".webp": true, ".gif": true,
+}
+
+// ImageNames lists still-image filenames in dir (sorted, capped at 30).
+func ImageNames(dir string) []string {
+	if dir == "" {
+		return nil
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var names []string
+	for _, e := range entries {
+		if !e.IsDir() && imageExts[strings.ToLower(filepath.Ext(e.Name()))] {
+			names = append(names, e.Name())
+		}
+	}
+	sort.Strings(names)
+	if len(names) > 30 {
+		names = names[:30]
+	}
+	return names
+}
+
+// ImageManifest scans dir for still images and renders the filename list
+// for the promo prompt — image scenes must use these exact basenames as
+// src or the asset won't resolve at render time.
+func ImageManifest(dir string) string {
+	names := ImageNames(dir)
+	if len(names) == 0 {
+		return ""
+	}
+	return "\nAvailable product/brand images (image scenes MUST use these exact filenames as src):\n- " +
+		strings.Join(names, "\n- ") + "\n"
+}
+
 func assetNames(dir string) []string {
 	if dir == "" {
 		return nil

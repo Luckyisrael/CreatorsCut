@@ -68,7 +68,7 @@ func Storyboard(ctx context.Context, src string, p *ir.Plan, out ir.Output, work
 	if g, err := media.ResolveGrade(ctx, projDir, p.Meta.Grade); err == nil {
 		grade = g
 	}
-	proj, err := BuildProject(projDir, p, src, out, grade)
+	proj, err := BuildProject(projDir, p, src, out, grade, opts.AssetsDir)
 	if err != nil {
 		return nil, err
 	}

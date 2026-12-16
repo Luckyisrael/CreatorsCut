@@ -3,6 +3,7 @@ package composition
 import (
 	"encoding/json"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -28,8 +29,10 @@ type Project struct {
 // BuildProject writes a complete HyperFrames project for p's scenes into
 // dir and links src as the footage asset. grade is a raw
 // data-color-grading JSON payload applied to footage <video> elements
-// ("" = ungraded). Returns the project descriptor.
-func BuildProject(dir string, p *ir.Plan, src string, out ir.Output, grade string) (*Project, error) {
+// ("" = ungraded). assetsDir holds loose files referenced by image scenes
+// (scene.Src is a basename resolved under it, staged to assets/). Returns
+// the project descriptor.
+func BuildProject(dir string, p *ir.Plan, src string, out ir.Output, grade string, assetsDir string) (*Project, error) {
 	if len(p.Scenes) == 0 {
 		return nil, fmt.Errorf("composition: plan has no scenes")
 	}
@@ -82,6 +85,27 @@ func BuildProject(dir string, p *ir.Plan, src string, out ir.Output, grade strin
 				proj.SceneKind = append(proj.SceneKind, s.Kind)
 				start += rc.Dur
 				continue
+			}
+		}
+		if s.Kind == ir.SceneImage {
+			// Stage the still into assets/ and point the scene at the
+			// project-relative path. Missing files degrade to the brand
+			// ground — a promo render never dies over one product shot.
+			base := filepath.Base(s.Src)
+			local := filepath.Join(assetsDir, base)
+			if assetsDir == "" {
+				local = s.Src
+			}
+			if b, err := os.ReadFile(local); err == nil {
+				if err := writeFile(filepath.Join(dir, "assets", base), string(b)); err != nil {
+					return nil, err
+				}
+				p.Scenes[i].Src = "assets/" + base
+				s.Src = p.Scenes[i].Src
+			} else {
+				log.Printf("[composition] image asset %q missing (%v) — scene renders on brand ground", s.Src, err)
+				p.Scenes[i].Src = ""
+				s.Src = ""
 			}
 		}
 		d := s.Duration()

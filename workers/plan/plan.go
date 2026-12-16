@@ -28,6 +28,14 @@ type Params struct {
 	// (composition.RegistryCatalogText) so the planner can pick production
 	// scenes and fill their variable params.
 	RegistryManifest string
+	// Promo marks an ad/promo plan: no source footage exists — scenes are
+	// cards, images and registry components over a continuous voiceover.
+	Promo bool
+	// Script is the narration text (user-provided or LLM-drafted upstream).
+	Script string
+	// ImageManifest lists available product/brand image filenames for
+	// image scenes (ImageManifest). Empty = no product shots.
+	ImageManifest string
 }
 
 var outputDims = map[string][2]int{
@@ -208,6 +216,109 @@ func srcToOutput(segs []ir.Segment, srcT float64) (float64, bool) {
 		outT += (s.Out - s.In) / sp
 	}
 	return 0, false
+}
+
+// BaselinePromo is the deterministic promo plan when no LLM is configured:
+// hook card → product images cycling → a mid benefit card → end card,
+// durations spread across the voiceover length. images are filenames from
+// the promo asset dir (may be empty — cards carry the whole spot then).
+func BaselinePromo(f *facts.Facts, p Params, images []string, script string) (*ir.Plan, error) {
+	if f == nil || f.Meta.Duration <= 0 {
+		return nil, fmt.Errorf("plan: invalid facts")
+	}
+	total := f.Meta.Duration
+	aspects := p.Aspects
+	if len(aspects) == 0 {
+		aspects = []string{p.Aspect}
+	}
+	var outputs []ir.Output
+	for _, a := range aspects {
+		dims, ok := outputDims[a]
+		if !ok {
+			return nil, fmt.Errorf("plan: unknown aspect %q", a)
+		}
+		outputs = append(outputs, ir.Output{Aspect: a, Width: dims[0], Height: dims[1]})
+	}
+
+	// Beat sheet: hook, then alternate image/beneath-text beats sized to
+	// fill the narration, then the CTA. Durations are proportional shares
+	// of the voiceover so the mix never outruns the picture.
+	type beat struct {
+		kind      string
+		component string
+		src       string
+		text      string
+		weight    float64
+	}
+	hookText := "New. Better. Yours."
+	if len(script) > 0 {
+		// First sentence of the script is the hook the voice actually says.
+		if i := strings.IndexAny(script, ".!?"); i > 0 && i < 90 {
+			hookText = script[:i+1]
+		} else if len(script) < 90 {
+			hookText = script
+		}
+	}
+	// Second script sentence becomes the mid-roll claim card; the first
+	// is already the hook.
+	midText := ""
+	if sentences := strings.FieldsFunc(script, func(r rune) bool { return r == '.' || r == '!' || r == '?' }); len(sentences) > 1 {
+		midText = strings.TrimSpace(sentences[1])
+		if len(midText) > 70 {
+			midText = midText[:70]
+		}
+	}
+	beats := []beat{
+		{kind: ir.SceneCard, component: "text_card", text: hookText, weight: 1.2},
+	}
+	if len(images) > 0 {
+		for i, img := range images {
+			cap := ""
+			if i == 0 {
+				cap = "See it in action"
+			}
+			beats = append(beats, beat{kind: ir.SceneImage, src: img, text: cap, weight: 1.6})
+		}
+	}
+	if midText != "" {
+		beats = append(beats, beat{kind: ir.SceneCard, component: "text_card", text: midText, weight: 1.3})
+	}
+	beats = append(beats,
+		beat{kind: ir.SceneCard, component: "end_card", text: "Get yours today", weight: 1.4},
+	)
+	// Normalize weights to the voiceover duration, clamped per scene.
+	var wsum float64
+	for _, b := range beats {
+		wsum += b.weight
+	}
+	var scenes []ir.Scene
+	for _, b := range beats {
+		d := total * b.weight / wsum
+		if d < 1.2 {
+			d = 1.2
+		}
+		if d > 6 {
+			d = 6
+		}
+		s := ir.Scene{Kind: b.kind, Dur: d, Text: b.text, Reason: "promo baseline"}
+		if b.component != "" {
+			s.Component = b.component
+		}
+		if b.src != "" {
+			s.Src = b.src
+		}
+		scenes = append(scenes, s)
+	}
+	plan := &ir.Plan{
+		Meta:   ir.Meta{Type: "product_promo", Version: 2, Outputs: outputs},
+		Scenes: scenes,
+		Audio:  &ir.Audio{VoiceCleanup: true},
+		QA:     []string{"duration_match", "black_frames", "loudness"},
+	}
+	if err := plan.Validate(); err != nil {
+		return nil, fmt.Errorf("promo baseline failed validation: %w", err)
+	}
+	return plan, nil
 }
 
 func sentenceAt(words []facts.Word, t float64) string {

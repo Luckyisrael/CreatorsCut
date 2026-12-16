@@ -40,7 +40,7 @@ func Render(ctx context.Context, src string, p *ir.Plan, out ir.Output, dst, wor
 	} else if plan.Meta.Grade != "" {
 		fmt.Fprintf(os.Stderr, "[composition] grade %q unresolved, rendering ungraded: %v\n", plan.Meta.Grade, err)
 	}
-	proj, err := BuildProject(projDir, &plan, src, out, grade)
+	proj, err := BuildProject(projDir, &plan, src, out, grade, opts.AssetsDir)
 	if err != nil {
 		return err
 	}
@@ -52,7 +52,7 @@ func Render(ctx context.Context, src string, p *ir.Plan, out ir.Output, dst, wor
 		return err
 	}
 	spans := outputSpans(opts.VoiceSpans, proj)
-	if err := muxAudio(ctx, src, proj, raw, dst, music, sfx, spans); err != nil {
+	if err := muxAudio(ctx, src, proj, raw, dst, music, sfx, opts.VoiceOver, spans); err != nil {
 		return fmt.Errorf("composition audio: %w", err)
 	}
 	if _, err := os.Stat(dst); err != nil {
@@ -70,13 +70,15 @@ type sfxClip struct {
 // muxAudio builds the output audio track: footage scenes play their source
 // range (retimed), card/mute scenes contribute silence, then music ducks
 // under the voice bus, SFX land at their timestamps, and loudnorm finishes.
-// Video is stream-copied from the HyperFrames render.
-func muxAudio(ctx context.Context, src string, proj *Project, videoPath, dst, music string, sfx []sfxClip, spans []facts.Interval) error {
+// Video is stream-copied from the HyperFrames render. voPath (promo
+// voiceover) replaces the per-scene voice bus with one continuous track —
+// narration plays under every scene, cards and images included.
+func muxAudio(ctx context.Context, src string, proj *Project, videoPath, dst, music string, sfx []sfxClip, voPath string, spans []facts.Interval) error {
 	probe, err := media.FFProbe(ctx, src)
 	if err != nil {
 		return err
 	}
-	hasSrcAudio := probe.HasAudio
+	hasSrcAudio := probe.HasAudio && voPath == ""
 	var parts []string
 	var refs []string
 	// One asplit feeds every footage scene — an input pad can't feed two
@@ -91,38 +93,46 @@ func muxAudio(ctx context.Context, src string, proj *Project, videoPath, dst, mu
 		}
 	}
 	var fc strings.Builder
-	if splitIdx > 0 {
+	voice := "[acat]"
+	if voPath != "" {
+		// The voiceover occupies input 1 (same slot src audio would);
+		// apad+atrim pins it to the composition's exact duration.
+		fc.WriteString("[1:a]aformat=sample_rates=48000:channel_layouts=stereo,apad," +
+			"atrim=start=0:duration=" + fnum(proj.TotalDur) + "[vobus];")
+		voice = "[vobus]"
+	} else if splitIdx > 0 {
 		fc.WriteString("[1:a]asplit=" + strconv.Itoa(splitIdx))
 		for _, l := range splitLabels {
 			fc.WriteString(l)
 		}
 		fc.WriteString(";")
 	}
-	si := 0
-	for i, kind := range proj.SceneKind {
-		label := fmt.Sprintf("[a%d]", i)
-		sc := proj.Scenes[i]
-		// Cards, muted scenes, and sources without audio all get silence.
-		if (kind == ir.SceneFootage || kind == ir.SceneComposite) && hasSrcAudio && sc.Audio != ir.AudioMute {
-			parts = append(parts, fmt.Sprintf("%satrim=start=%s:end=%s,asetpts=PTS-STARTPTS%s,aformat=sample_rates=48000:channel_layouts=stereo[a%d]",
-				splitLabels[si], fnum(sc.In), fnum(sc.Out), atempoChain(sceneSpeed(sc)), i))
-			si++
-		} else {
-			parts = append(parts, fmt.Sprintf("anullsrc=channel_layout=stereo:sample_rate=48000,atrim=start=0:end=%s,asetpts=PTS-STARTPTS,aformat=sample_rates=48000:channel_layouts=stereo[a%d]",
-				fnum(proj.SceneDur[i]), i))
+	if voPath == "" {
+		si := 0
+		for i, kind := range proj.SceneKind {
+			label := fmt.Sprintf("[a%d]", i)
+			sc := proj.Scenes[i]
+			// Cards, muted scenes, and sources without audio all get silence.
+			if (kind == ir.SceneFootage || kind == ir.SceneComposite) && hasSrcAudio && sc.Audio != ir.AudioMute {
+				parts = append(parts, fmt.Sprintf("%satrim=start=%s:end=%s,asetpts=PTS-STARTPTS%s,aformat=sample_rates=48000:channel_layouts=stereo[a%d]",
+					splitLabels[si], fnum(sc.In), fnum(sc.Out), atempoChain(sceneSpeed(sc)), i))
+				si++
+			} else {
+				parts = append(parts, fmt.Sprintf("anullsrc=channel_layout=stereo:sample_rate=48000,atrim=start=0:end=%s,asetpts=PTS-STARTPTS,aformat=sample_rates=48000:channel_layouts=stereo[a%d]",
+					fnum(proj.SceneDur[i]), i))
+			}
+			refs = append(refs, label)
 		}
-		refs = append(refs, label)
+		n := len(proj.SceneKind)
+		for _, p := range parts {
+			fc.WriteString(p)
+			fc.WriteString(";")
+		}
+		fc.WriteString(strings.Join(refs, ""))
+		fc.WriteString(fmt.Sprintf(" concat=n=%d:v=0:a=1 [acat];", n))
 	}
-	n := len(proj.SceneKind)
-	for _, p := range parts {
-		fc.WriteString(p)
-		fc.WriteString(";")
-	}
-	fc.WriteString(strings.Join(refs, ""))
-	fc.WriteString(fmt.Sprintf(" concat=n=%d:v=0:a=1 [acat];", n))
 	// Final bus: voice always leads (amix duration=first bounds the mix),
 	// the music bed and SFX are beds mixed in beside it.
-	voice := "[acat]"
 	var beds []string
 	sfxBase := 2 // input index of the first sfx file
 	if music != "" {
@@ -130,13 +140,17 @@ func muxAudio(ctx context.Context, src string, proj *Project, videoPath, dst, mu
 		// Transcript-driven ducking (HF audio-duck doctrine) beats reactive
 		// sidechain compression: exact speech spans, full level in gaps.
 		// Falls back to the compressor when spans are absent or too many.
+		keySrc := "[acat]"
+		if voPath != "" {
+			keySrc = "[vobus]"
+		}
 		if expr := duckExpr(spans, 600); expr != "" {
 			fc.WriteString("[2:a]aformat=sample_rates=48000:channel_layouts=stereo," +
 				"volume=0.14,volume='" + expr + "':eval=frame,apad[mus];")
 			beds = append(beds, "[mus]")
 		} else {
 			fc.WriteString("[2:a]aformat=sample_rates=48000:channel_layouts=stereo,volume=0.14,apad[mus];" +
-				"[acat]asplit=2[voice][key];" +
+				keySrc + "asplit=2[voice][key];" +
 				"[mus][key]sidechaincompress=threshold=0.02:ratio=8:attack=20:release=400[duck];")
 			voice = "[voice]"
 			beds = append(beds, "[duck]")
@@ -166,7 +180,13 @@ func muxAudio(ctx context.Context, src string, proj *Project, videoPath, dst, mu
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return err
 	}
-	args := []string{"-y", "-i", videoPath, "-i", src}
+	// Input 1 is the voice source: src audio normally, the voiceover track
+	// in promo mode — same slot, so music/SFX indices never shift.
+	voiceInput := src
+	if voPath != "" {
+		voiceInput = voPath
+	}
+	args := []string{"-y", "-i", videoPath, "-i", voiceInput}
 	if music != "" {
 		args = append(args, "-stream_loop", "-1", "-i", music)
 	}

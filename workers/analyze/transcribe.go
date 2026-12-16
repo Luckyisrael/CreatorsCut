@@ -38,48 +38,12 @@ func (s *Stage) transcribe(ctx context.Context, wav string, f *facts.Facts) erro
 	return s.transcribeWhisper(ctx, wav, f)
 }
 
-// hfWord mirrors the [{text,start,end}] rows in hyperframes' transcript.json.
-type hfWord struct {
-	Text  string  `json:"text"`
-	Start float64 `json:"start"`
-	End   float64 `json:"end"`
-}
-
 // transcribeHF runs `hyperframes transcribe` (Parakeet/whisper auto) on the
 // 16kHz WAV and imports its transcript.json word list.
 func (s *Stage) transcribeHF(ctx context.Context, wav string, f *facts.Facts) error {
-	dir := filepath.Join(s.WorkDir, "hf-transcribe")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	words, err := media.TranscribeWords(ctx, wav, filepath.Join(s.WorkDir, "hf-transcribe"))
+	if err != nil {
 		return err
-	}
-	bin := os.Getenv("HYPERFRAMES_BIN")
-	if bin == "" {
-		bin = "npx"
-	}
-	cmd := exec.CommandContext(ctx, bin, "--yes", "hyperframes@"+media.HFVersion,
-		"transcribe", wav, "--json", "-d", dir)
-	cmd.Dir = dir
-	cmd.Env = media.CLIEnv()
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("hyperframes transcribe: %w\n%s", err, tailStr(string(out), 800))
-	}
-	data, err := os.ReadFile(filepath.Join(dir, "transcript.json"))
-	if err != nil {
-		return fmt.Errorf("read hf transcript: %w", err)
-	}
-	var rows []hfWord
-	if err := json.Unmarshal(data, &rows); err != nil {
-		return fmt.Errorf("parse hf transcript: %w", err)
-	}
-	words := make([]facts.Word, 0, len(rows))
-	for _, r := range rows {
-		if r.End > r.Start && r.Start >= 0 {
-			words = append(words, facts.Word{Text: r.Text, Start: r.Start, End: r.End})
-		}
-	}
-	if len(words) == 0 {
-		return errors.New("hyperframes transcribe returned no words")
 	}
 	f.Transcript = facts.Transcript{Words: words}
 	return nil

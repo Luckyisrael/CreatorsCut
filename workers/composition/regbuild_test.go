@@ -28,7 +28,7 @@ func TestRegistryProjectSmoke(t *testing.T) {
 				Params: map[string]any{"headline": "THE THESIS", "kicker": "EPISODE 01"}},
 		},
 	}
-	proj, err := BuildProject(filepath.Join(dir, "proj"), p, "", ir.Output{Aspect: "9:16", Width: 1080, Height: 1920}, "")
+	proj, err := BuildProject(filepath.Join(dir, "proj"), p, "", ir.Output{Aspect: "9:16", Width: 1080, Height: 1920}, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}

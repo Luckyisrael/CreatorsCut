@@ -87,7 +87,9 @@ func (c *LLMConfig) Generate(ctx context.Context, f *facts.Facts, p Params, doct
 		return nil, fmt.Errorf("plan: marshal facts: %w", err)
 	}
 	prompt := buildPrompt(factsJSON, p, doctrine)
-	if p.Scenes {
+	if p.Promo {
+		prompt = buildPromoPrompt(factsJSON, p, doctrine)
+	} else if p.Scenes {
 		prompt = buildScenePrompt(factsJSON, p, doctrine)
 	}
 
@@ -198,6 +200,60 @@ Directing rules:
 `)
 	b.WriteString(p.AssetsManifest)
 	b.WriteString(p.RegistryManifest)
+	b.WriteString(`
+Requested outputs: `)
+	b.WriteString(strings.Join(requestedAspects(p), ", "))
+	b.WriteString(` — emit one outputs[] entry per requested aspect with correct width/height (9:16=1080x1920, 1:1=1080x1080, 16:9=1920x1080, 4:5=1080x1350).
+
+Facts:
+`)
+	b.Write(factsJSON)
+	return b.String()
+}
+
+// buildPromoPrompt directs an ad/promo plan: no footage exists — the source
+// is a voiceover slate — so scenes are cards, product images and registry
+// components timed to the narration. facts.transcript.chunks carry the
+// spoken words with timing.
+func buildPromoPrompt(factsJSON []byte, p Params, doctrine string) string {
+	var b strings.Builder
+	if doctrine != "" {
+		b.WriteString(doctrine)
+		b.WriteString("\n\n")
+	}
+	b.WriteString(`You are the ad director for CreatorsCut promo videos. Output ONLY a JSON Edit Plan — no prose, no markdown fences.
+
+Schema:
+{"meta":{"type":"product_promo","version":2,"outputs":[{"aspect":"9:16","width":1080,"height":1920}]},
+ "scenes":[SCENES],
+ "audio":{"voice_cleanup":true}}
+
+This is a PROMO: there is NO footage. A continuous voiceover plays under every scene. Use ONLY these scene kinds:
+- card: {"kind":"card","component":"ID","text":"...","items":["..."],"dur":2.5,"transition":"cut","reason":"why"} — designed graphic, dur is output seconds (1.5–4 typical).
+- image: {"kind":"image","src":"EXACT_FILENAME","dur":3.0,"text":"optional caption line","transition":"cut","reason":"why"} — a product/brand still with a slow push-in; dur 2–5s. src MUST be an exact filename from the image list below.
+
+transition: "cut" (default) or "fade" (dip through black — bigger beat changes only).
+
+Components (card scenes) — pick by name:
+` + ir.ComponentCatalogText() + `
+caption_band does not apply (no footage). Unknown component names fall back to text_card.
+
+Registry components (production HyperFrames scenes — content goes in "params" keyed by variable id; dur is fixed by the component):
+` + p.RegistryManifest + `
+
+Ad structure — this is a commercial, not a reel:
+- HOOK first 1.5–2.5s: boldest claim or product shot — text_card with the offer, or an image scene of the hero product.
+- MIDDLE: alternate image scenes (product in use/context) with cards that name benefits — every card must add a concrete claim (price, feature, proof), never filler.
+- CLOSE: end_card or a registry component (social-proof-card, chart-story) with the CTA — price, URL, "link in bio".
+- Total duration MUST roughly equal the voiceover length in facts.meta.duration — scenes play back-to-back and the narration never stops. Slightly under is fine; never over.
+- The script below is what the voiceover SPEAKS — card/image text should complement it, not repeat it verbatim.
+
+The script (voiceover):
+` + p.Script + `
+
+`)
+	b.WriteString(p.AssetsManifest)
+	b.WriteString(p.ImageManifest)
 	b.WriteString(`
 Requested outputs: `)
 	b.WriteString(strings.Join(requestedAspects(p), ", "))

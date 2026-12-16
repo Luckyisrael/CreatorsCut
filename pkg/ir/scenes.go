@@ -7,6 +7,7 @@ const (
 	SceneFootage   = "footage"   // slice of source media
 	SceneCard      = "card"      // designed graphic scene, no footage
 	SceneComposite = "composite" // footage + designed layers
+	SceneImage     = "image"     // still asset (product shot, logo, b-roll) + optional caption
 )
 
 // Footage layouts — where the speaker sits inside the frame.
@@ -18,7 +19,7 @@ const (
 )
 
 var sceneKinds = map[string]bool{
-	SceneFootage: true, SceneCard: true, SceneComposite: true,
+	SceneFootage: true, SceneCard: true, SceneComposite: true, SceneImage: true,
 }
 
 var footageLayouts = map[string]bool{
@@ -76,6 +77,13 @@ func (s *Scene) validate(i int) error {
 		if s.Dur <= 0 {
 			return fmt.Errorf("scenes[%d]: %s requires dur > 0", i, s.Kind)
 		}
+	case SceneImage:
+		if s.Src == "" {
+			return fmt.Errorf("scenes[%d]: image requires src (asset filename)", i)
+		}
+		if s.Dur <= 0 {
+			return fmt.Errorf("scenes[%d]: %s requires dur > 0", i, s.Kind)
+		}
 	case SceneComposite:
 		if s.Component == "" {
 			return fmt.Errorf("scenes[%d]: %s requires component", i, s.Kind)
@@ -113,7 +121,7 @@ func (p *Plan) FootageSegments() []Segment {
 // Duration is the scene's span on the output timeline.
 func (s *Scene) Duration() float64 {
 	switch s.Kind {
-	case SceneCard, SceneComposite:
+	case SceneCard, SceneComposite, SceneImage:
 		return s.Dur
 	default:
 		sp := s.Speed
