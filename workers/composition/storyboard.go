@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"creatorscut/pkg/ir"
+	"creatorscut/pkg/media"
 )
 
 // RunSnapshot captures PNG frames at the given output-timeline seconds via
@@ -32,7 +33,7 @@ func RunSnapshot(ctx context.Context, projectDir string, times []float64, outDir
 	for _, t := range times {
 		ats = append(ats, strconv.FormatFloat(t, 'f', 2, 64))
 	}
-	args := []string{"--yes", "hyperframes@" + hfVersion, "snapshot",
+	args := []string{"--yes", "hyperframes@" + media.HFVersion, "snapshot",
 		"--at", strings.Join(ats, ","), "--no-end", "-o", outDir, "--json"}
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = projectDir

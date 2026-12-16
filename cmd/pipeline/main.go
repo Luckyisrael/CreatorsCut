@@ -117,7 +117,8 @@ func main() {
 		pp := plan.Params{
 			SrcKey: io.Mezzanine, Aspect: *aspect,
 			CaptionSt: *capStyle, CaptionOn: *captions,
-			Scenes: *planMode == "scenes",
+			Scenes:         *planMode == "scenes",
+			AssetsManifest: plan.AssetManifest(os.Getenv("MUSIC_DIR"), os.Getenv("SFX_DIR")),
 		}
 		if *aspects != "" {
 			pp.Aspects = strings.Split(*aspects, ",")
@@ -148,11 +149,12 @@ func main() {
 			hq = "delivery"
 		}
 		opts := composition.RenderOpts{
-			WorkDir:   filepath.Join(*work, "hf"),
-			HFQuality: hq,
-			Timeout:   3 * time.Hour,
-			MusicDir:  os.Getenv("MUSIC_DIR"),
-			SfxDir:    os.Getenv("SFX_DIR"),
+			WorkDir:    filepath.Join(*work, "hf"),
+			HFQuality:  hq,
+			Timeout:    3 * time.Hour,
+			MusicDir:   os.Getenv("MUSIC_DIR"),
+			SfxDir:     os.Getenv("SFX_DIR"),
+			VoiceSpans: composition.SpeechSpans(f.Transcript.Words, 0.6),
 		}
 		for _, o := range p.Meta.Outputs {
 			dst := filepath.Join(out, "render-"+strings.ReplaceAll(o.Aspect, ":", "x")+".mp4")
@@ -169,6 +171,7 @@ func main() {
 			WorkDir:  filepath.Join(*work, "render"),
 			Quality:  render.Quality(*quality),
 			MusicDir: os.Getenv("MUSIC_DIR"),
+			SfxDir:   os.Getenv("SFX_DIR"),
 		}
 		if len(p.Meta.Outputs) > 1 {
 			rendered, err = rn.RunAll(ctx, io.Mezzanine, p, f, out)

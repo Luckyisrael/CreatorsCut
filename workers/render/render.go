@@ -29,6 +29,9 @@ type Stage struct {
 	// MusicDir resolves plan.Audio.Music ids to audio files
 	// (<id>.mp3|wav|m4a). Empty disables music mixing.
 	MusicDir string
+	// SfxDir resolves plan.Audio.SFX event names to audio files. Empty
+	// disables sound effects (media-use resolve is not used on this path).
+	SfxDir string
 }
 
 func (s *Stage) quality() Quality {
@@ -122,11 +125,26 @@ func (s *Stage) renderOne(ctx context.Context, src string, p *ir.Plan, f *facts.
 	if err != nil {
 		return err
 	}
-	vf, af := buildGraph(p, out, assPath, music != "")
+	var sfx []sfxEvent
+	if p.Audio != nil {
+		for _, e := range p.Audio.SFX {
+			if f := media.SfxFile(s.SfxDir, e.Name); f != "" {
+				sfx = append(sfx, sfxEvent{path: f, at: e.At})
+			}
+		}
+	}
+	sfxAts := make([]float64, len(sfx))
+	for i, e := range sfx {
+		sfxAts[i] = e.at
+	}
+	vf, af := buildGraph(p, out, assPath, music != "", sfxAts)
 
 	args := []string{"-y", "-i", src}
 	if music != "" {
 		args = append(args, "-stream_loop", "-1", "-i", music)
+	}
+	for _, e := range sfx {
+		args = append(args, "-i", e.path)
 	}
 	args = append(args, "-filter_complex", vf+";"+af,
 		"-map", "[vout]", "-map", "[aout]")
@@ -174,10 +192,17 @@ func MusicFile(dir, id string) string {
 	return ""
 }
 
+// sfxEvent is one resolved sound effect: file path + output-timeline offset.
+type sfxEvent struct {
+	path string
+	at   float64
+}
+
 // buildGraph produces the filter_complex string. Video: per-segment
 // trim+setpts → concat → ass burn → scale/pad. Audio: same trims →
-// concat → [music duck under voice] → loudnorm.
-func buildGraph(p *ir.Plan, out ir.Output, assPath string, hasMusic bool) (string, string) {
+// concat → [music duck under voice] → [sfx beds] → loudnorm.
+// Input layout: 0=src, 1=music (if hasMusic), then sfx files in order.
+func buildGraph(p *ir.Plan, out ir.Output, assPath string, hasMusic bool, sfxAts []float64) (string, string) {
 	segs := p.FootageSegments()
 	var vparts, aparts []string
 	for i, s := range segs {
@@ -207,12 +232,39 @@ func buildGraph(p *ir.Plan, out ir.Output, assPath string, hasMusic bool) (strin
 
 	af := strings.Join(aparts, ";") + ";" +
 		fmt.Sprintf("%s concat=n=%d:v=0:a=1 [acat];", achain, n)
+	// Voice leads the final amix (duration=first bounds the mix); ducked
+	// music and SFX are beds. acat must be split before multiple consumers —
+	// a link label feeds exactly one filter input.
+	voice := "[acat]"
+	var beds []string
+	sfxBase := 1
 	if hasMusic {
-		af += "[1:a]volume=0.14,apad[mus];" +
-			"[mus][acat]sidechaincompress=threshold=0.02:ratio=8:attack=20:release=400[duck];" +
-			"[duck][acat]amix=inputs=2:duration=first:dropout_transition=2,loudnorm=I=-16:TP=-1.5:LRA=11[aout]"
+		sfxBase = 2
+		af += "[1:a]aformat=sample_rates=48000:channel_layouts=stereo,volume=0.14,apad[mus];" +
+			"[acat]asplit=2[voice][key];" +
+			"[mus][key]sidechaincompress=threshold=0.02:ratio=8:attack=20:release=400[duck];"
+		voice = "[voice]"
+		beds = append(beds, "[duck]")
+	}
+	for j, at := range sfxAts {
+		ms := int(at * 1000)
+		if ms < 0 {
+			ms = 0
+		}
+		lbl := fmt.Sprintf("[sfx%d]", j)
+		beds = append(beds, lbl)
+		af += fmt.Sprintf("[%d:a]aformat=sample_rates=48000:channel_layouts=stereo,adelay=%d|%d,volume=0.9,apad%s;",
+			sfxBase+j, ms, ms, lbl)
+	}
+	if len(beds) == 0 {
+		af += voice + "loudnorm=I=-16:TP=-1.5:LRA=11[aout]"
 	} else {
-		af += "[acat]loudnorm=I=-16:TP=-1.5:LRA=11[aout]"
+		mix := voice
+		for _, b := range beds {
+			mix += b
+		}
+		af += fmt.Sprintf("%samix=inputs=%d:duration=first:dropout_transition=2,loudnorm=I=-16:TP=-1.5:LRA=11[aout]",
+			mix, len(beds)+1)
 	}
 	return vf, af
 }

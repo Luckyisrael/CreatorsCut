@@ -190,7 +190,9 @@ Directing rules:
 - Drop retakes (facts.takes) and dead air (facts.silences) inside footage ranges; keep speech continuous — narration never stops for a card.
 - Use pip/split/panel layouts or composite scenes when a graphic moment still needs the face visible.
 - Keep card text short — it renders large, 1–6 words per line ideal.
-
+`)
+	b.WriteString(p.AssetsManifest)
+	b.WriteString(`
 Requested outputs: `)
 	b.WriteString(strings.Join(requestedAspects(p), ", "))
 	b.WriteString(` — emit one outputs[] entry per requested aspect with correct width/height (9:16=1080x1920, 1:1=1080x1080, 16:9=1920x1080, 4:5=1080x1350).

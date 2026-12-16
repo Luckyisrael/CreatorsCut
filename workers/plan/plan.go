@@ -21,6 +21,9 @@ type Params struct {
 	CaptionOn bool
 	MaxSegs   int  // safety cap on output segments
 	Scenes    bool // ask the LLM for the scenes spine (composition render)
+	// AssetsManifest is pre-rendered audio-asset text (AssetManifest) injected
+	// into the scene prompt so the planner picks real music/SFX names.
+	AssetsManifest string
 }
 
 var outputDims = map[string][2]int{
