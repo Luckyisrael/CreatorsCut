@@ -87,6 +87,9 @@ func (c *LLMConfig) Generate(ctx context.Context, f *facts.Facts, p Params, doct
 		return nil, fmt.Errorf("plan: marshal facts: %w", err)
 	}
 	prompt := buildPrompt(factsJSON, p, doctrine)
+	if p.Scenes {
+		prompt = buildScenePrompt(factsJSON, p, doctrine)
+	}
 
 	var lastErr error
 	for attempt := 0; attempt < 2; attempt++ {
@@ -138,6 +141,57 @@ Schema:
  "qa":["av_sync","duration_match"]}
 
 Rules: facts.transcript.chunks are time-anchored (start/end = source seconds, ~8s windows) — use them to find the strongest moments. The source is LONG: your segments must sample the ENTIRE timeline, never just the opening — pick the best lines spread across the whole video. Target a tight reel (~30-90s output unless doctrine says otherwise); every segment in/out is source seconds. Drop retakes flagged in facts.takes and dead air in facts.silences; word timestamps in facts.transcript are source seconds; overlay 'at' is output-timeline seconds estimated from segment order; renderable overlay types: hero_text, lower_third, callout, title_card, end_card (text required for all).
+Requested outputs: `)
+	b.WriteString(strings.Join(requestedAspects(p), ", "))
+	b.WriteString(` — emit one outputs[] entry per requested aspect with correct width/height (9:16=1080x1920, 1:1=1080x1080, 16:9=1920x1080, 4:5=1080x1350).
+
+Facts:
+`)
+	b.Write(factsJSON)
+	return b.String()
+}
+
+// buildScenePrompt asks for the composition spine: scenes of footage, cards
+// and composites instead of a bare segment list. Card/composite scenes are
+// designed graphics — the renderer draws them, footage scenes carry the
+// speaker. This is the "director" mode.
+func buildScenePrompt(factsJSON []byte, p Params, doctrine string) string {
+	var b strings.Builder
+	if doctrine != "" {
+		b.WriteString(doctrine)
+		b.WriteString("\n\n")
+	}
+	b.WriteString(`You are the director-planner for CreatorsCut. Output ONLY a JSON Edit Plan — no prose, no markdown fences.
+
+Schema:
+{"meta":{"type":"talking_head_reel","version":2,"outputs":[{"aspect":"9:16","width":1080,"height":1920}]},
+ "scenes":[SCENES],
+ "audio":{"voice_cleanup":true}}
+
+Scene kinds (scenes play IN ORDER on the output timeline):
+- footage: {"kind":"footage","src":"SRC","in":0.0,"out":1.0,"speed":1.0,"layout":"full","audio":"voice_full","transition":"cut","reason":"why"}
+  in/out are SOURCE seconds; output span = (out-in)/speed. layout: full|pip|split|panel (default full).
+- card: {"kind":"card","component":"ID","text":"...","items":["..."],"dur":2.5,"reason":"why"}
+  A designed graphic scene with NO footage. dur is output seconds (1.5–4 typical).
+- composite: {"kind":"composite","component":"ID","src":"SRC","in":0.0,"out":1.0,"dur":3.0,"text":"...","items":[...],"audio":"voice_pip","reason":"why"}
+  Footage plays while graphics overlay it. dur is output seconds; in/out are source seconds.
+
+Components (card + composite):
+- text_card: big centered statement. text=headline; items=optional supporting lines.
+- list_card: checklist. text=optional title; items=3–6 short lines.
+- quote_card: text=the quote; items[0]=optional attribution.
+- title_card / end_card: text=title; items[0]=optional subtitle.
+- caption_band (composite only): footage + text strip near the bottom.
+
+Directing rules:
+- Total output ~30–90s. REQUIRED STRUCTURE: open on a 3–6s footage hook, then alternate — footage block (2–4 scenes) → card/composite → footage block → card → close on footage or end_card.
+- At least 25% of scenes MUST be kind card or composite; never more than 3 footage scenes in a row. A plan of only footage scenes is a failure.
+- Cards must ADD information (a list, a quote, a framework, a stat) — never just repeat what the speaker said. Lift card text from transcript.chunks: real claims become list_card items, striking lines become quote_card, the thesis becomes text_card.
+- Sample the ENTIRE source timeline — transcript.chunks are time-anchored source seconds; pick the strongest moments spread across the whole video.
+- Drop retakes (facts.takes) and dead air (facts.silences) inside footage ranges; keep speech continuous — narration never stops for a card.
+- Use pip/split/panel layouts or composite scenes when a graphic moment still needs the face visible.
+- Keep card text short — it renders large, 1–6 words per line ideal.
+
 Requested outputs: `)
 	b.WriteString(strings.Join(requestedAspects(p), ", "))
 	b.WriteString(` — emit one outputs[] entry per requested aspect with correct width/height (9:16=1080x1920, 1:1=1080x1080, 16:9=1920x1080, 4:5=1080x1350).

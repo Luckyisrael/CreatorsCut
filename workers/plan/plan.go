@@ -19,7 +19,8 @@ type Params struct {
 	Aspects   []string // multi-output; overrides Aspect when set
 	CaptionSt string   // caption style id, e.g. "terminal"
 	CaptionOn bool
-	MaxSegs   int // safety cap on output segments
+	MaxSegs   int  // safety cap on output segments
+	Scenes    bool // ask the LLM for the scenes spine (composition render)
 }
 
 var outputDims = map[string][2]int{

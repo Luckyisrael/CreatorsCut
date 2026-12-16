@@ -16,6 +16,9 @@ import (
 // from, where it lands, why it was kept, and a poster frame.
 type ReviewSegment struct {
 	Index      int     `json:"index"`
+	Kind       string  `json:"kind"` // footage|card|composite (empty = legacy segment)
+	Component  string  `json:"component,omitempty"`
+	Text       string  `json:"text,omitempty"`
 	SrcIn      float64 `json:"src_in"`
 	SrcOut     float64 `json:"src_out"`
 	OutIn      float64 `json:"out_in"`
@@ -24,7 +27,7 @@ type ReviewSegment struct {
 	Speed      float64 `json:"speed"`
 	Reason     string  `json:"reason,omitempty"`
 	Transition string  `json:"transition,omitempty"`
-	ThumbURL   string  `json:"thumb_url"`
+	ThumbURL   string  `json:"thumb_url,omitempty"`
 }
 
 // Review is the plan-review payload the approval screen consumes.
@@ -88,28 +91,60 @@ func (m *Manager) Review(j *Job) (*Review, error) {
 		r.Aspects = append(r.Aspects, o.Aspect)
 	}
 	outT := 0.0
-	for i, s := range p.FootageSegments() {
+	for i, row := range planRows(&p) {
+		rs := ReviewSegment{
+			Index: i, Kind: row.kind, Component: row.component, Text: row.text,
+			SrcIn: row.srcIn, SrcOut: row.srcOut,
+			OutIn: outT, OutOut: outT + row.dur, Duration: row.dur,
+			Speed: row.speed, Reason: row.reason, Transition: row.transition,
+		}
+		if row.hasFootage {
+			rs.ThumbURL = fmt.Sprintf("/jobs/%s/thumb/seg-%03d.jpg", j.ID, i)
+		}
+		r.Segments = append(r.Segments, rs)
+		outT += row.dur
+	}
+	r.OutputDuration = outT
+	return r, nil
+}
+
+// reviewRow is one timeline row whether the plan uses scenes or segments.
+type reviewRow struct {
+	kind, component, text, reason, transition string
+	srcIn, srcOut, dur, speed                 float64
+	hasFootage                                bool
+}
+
+// planRows flattens the plan spine into review rows. Scene plans keep
+// card/composite rows (no source range) so the approval UI shows the
+// designed timeline, not just the footage slices.
+func planRows(p *ir.Plan) []reviewRow {
+	if len(p.Scenes) > 0 {
+		rows := make([]reviewRow, 0, len(p.Scenes))
+		for _, s := range p.Scenes {
+			row := reviewRow{
+				kind: s.Kind, component: s.Component, text: s.Text,
+				reason: s.Reason, transition: s.Transition,
+				srcIn: s.In, srcOut: s.Out, speed: s.Speed, dur: s.Duration(),
+			}
+			row.hasFootage = s.Kind != ir.SceneCard
+			rows = append(rows, row)
+		}
+		return rows
+	}
+	var rows []reviewRow
+	for _, s := range p.Timeline.Segments {
 		sp := s.Speed
 		if sp == 0 {
 			sp = 1
 		}
-		dur := (s.Out - s.In) / sp
-		r.Segments = append(r.Segments, ReviewSegment{
-			Index:      i,
-			SrcIn:      s.In,
-			SrcOut:     s.Out,
-			OutIn:      outT,
-			OutOut:     outT + dur,
-			Duration:   dur,
-			Speed:      sp,
-			Reason:     s.Reason,
-			Transition: s.Transition,
-			ThumbURL:   fmt.Sprintf("/jobs/%s/thumb/seg-%03d.jpg", j.ID, i),
+		rows = append(rows, reviewRow{
+			srcIn: s.In, srcOut: s.Out, speed: sp,
+			dur: (s.Out - s.In) / sp, reason: s.Reason, transition: s.Transition,
+			hasFootage: true,
 		})
-		outT += dur
 	}
-	r.OutputDuration = outT
-	return r, nil
+	return rows
 }
 
 // ThumbPath resolves a cached poster frame for segment i.
@@ -130,12 +165,15 @@ func (m *Manager) ensureThumbs(j *Job, p *ir.Plan, mezz string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	for i, s := range p.FootageSegments() {
+	for i, row := range planRows(p) {
+		if !row.hasFootage || row.srcOut <= row.srcIn {
+			continue
+		}
 		dst := filepath.Join(dir, fmt.Sprintf("seg-%03d.jpg", i))
 		if _, err := os.Stat(dst); err == nil {
 			continue
 		}
-		mid := (s.In + s.Out) / 2
+		mid := (row.srcIn + row.srcOut) / 2
 		if err := media.ExtractFrame(ctx, mezz, dst, mid); err != nil {
 			return fmt.Errorf("thumb %d: %w", i, err)
 		}

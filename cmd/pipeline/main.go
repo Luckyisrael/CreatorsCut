@@ -35,6 +35,7 @@ func main() {
 		capStyle = flag.String("capstyle", "clean", "caption style id")
 		quality  = flag.String("quality", "preview", "render quality: preview|master")
 		renderer = flag.String("renderer", "auto", "renderer: auto|ffmpeg|composition (auto: scenes→composition)")
+		planMode = flag.String("planmode", "scenes", "planner output: scenes|segments (scenes needs LLM; baseline stays segments)")
 		factsIn  = flag.String("facts", "", "existing facts.json — skip ingest+analyze (assumes -in is final media)")
 		planOnly = flag.Bool("planonly", false, "stop after plan.json — skip render+QA")
 		planIn   = flag.String("plan", "", "existing plan.json — skip plan stage")
@@ -116,6 +117,7 @@ func main() {
 		pp := plan.Params{
 			SrcKey: io.Mezzanine, Aspect: *aspect,
 			CaptionSt: *capStyle, CaptionOn: *captions,
+			Scenes: *planMode == "scenes",
 		}
 		if *aspects != "" {
 			pp.Aspects = strings.Split(*aspects, ",")

@@ -45,6 +45,9 @@ func RunHyperFrames(ctx context.Context, projectDir, outPath string, opts Render
 	}
 	args := []string{"--yes", "hyperframes@" + hfVersion, "render",
 		"--quality", hfQuality(opts.HFQuality), "-o", outPath}
+	if w := os.Getenv("HYPERFRAMES_WORKERS"); w != "" {
+		args = append(args, "--workers", w)
+	}
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = projectDir
 	cmd.Env = hfEnv(opts)
