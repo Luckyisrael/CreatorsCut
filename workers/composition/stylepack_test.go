@@ -56,6 +56,22 @@ func TestBuildProjectAppliesKit(t *testing.T) {
 	}
 }
 
+func TestBuildProjectMissingFootageErrors(t *testing.T) {
+	dir := t.TempDir()
+	p := &ir.Plan{
+		Meta: ir.Meta{Type: "talking_head_reel", Version: 2,
+			Outputs: []ir.Output{{Aspect: "9:16", Width: 1080, Height: 1920}}},
+		Scenes: []ir.Scene{
+			{Kind: ir.SceneFootage, Src: "x.mp4", In: 0, Out: 2},
+		},
+	}
+	_, err := BuildProject(filepath.Join(dir, "proj"), p, filepath.Join(dir, "nope.mp4"),
+		ir.Output{Aspect: "9:16", Width: 1080, Height: 1920}, "", "", DefaultBrandKit)
+	if err == nil {
+		t.Fatal("expected error for missing footage source, got nil")
+	}
+}
+
 // Full-layout footage must crop-cover the frame: without the .footage
 // object-fit rule the video pillarboxes with black bars (caught by
 // frame inspection on a real render, not by any test).
@@ -64,5 +80,23 @@ func TestFootageVideoCoversFrame(t *testing.T) {
 	out := sceneFile(s, "scene-00", 1080, 1920, "", DefaultBrandKit)
 	if !strings.Contains(out, `class="clip footage"`) {
 		t.Fatalf("footage video missing cover class:\n%s", out[:min(len(out), 800)])
+	}
+}
+
+// Headlines must be large enough to read at phone size on a 1080px
+// canvas (frame inspection showed 56px titles vanishing in the frame),
+// and sub/list text must inherit a scaled root size, not the 16px
+// browser default.
+func TestTitleSizeScalesWithCanvas(t *testing.T) {
+	if sz := titleSize(1080); sz < 100 || sz > 130 {
+		t.Fatalf("titleSize(1080)=%d, want ~113 (10.5%% of width)", sz)
+	}
+	s := ir.Scene{Kind: ir.SceneCard, Component: "text_card", Text: "HEADLINE", Dur: 2}
+	out := sceneFile(s, "scene-00", 1080, 1920, "", DefaultBrandKit)
+	if !strings.Contains(out, "font-size:108px") {
+		t.Fatalf("scene root missing scaled font-size:\n%s", out[:min(len(out), 800)])
+	}
+	if !strings.Contains(out, "font-size:113px") {
+		t.Fatalf("text_card title not sized via titleSize:\n%s", out[:min(len(out), 800)])
 	}
 }
