@@ -268,6 +268,7 @@ func (m *Manager) runRender(ctx context.Context, j *Job) {
 			WorkDir:   filepath.Join(j.WorkDir, "hf"),
 			HFQuality: hq,
 			Timeout:   3 * time.Hour,
+			MusicDir:  os.Getenv("MUSIC_DIR"),
 		}
 		for _, o := range p.Meta.Outputs {
 			dst := filepath.Join(j.OutDir, "render-"+strings.ReplaceAll(o.Aspect, ":", "x")+".mp4")

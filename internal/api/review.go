@@ -54,6 +54,31 @@ func thumbIndex(name string) int {
 	return n
 }
 
+var storyName = regexp.MustCompile(`^scene-\d{3}\.png$`)
+
+// getStory serves a cached storyboard frame (scene plans).
+func (s *Server) getStory(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	if !storyName.MatchString(name) {
+		fail(w, 400, "invalid story name")
+		return
+	}
+	j, err := s.Jobs.GetJob(r.PathValue("id"))
+	if err != nil {
+		fail(w, 404, "job not found")
+		return
+	}
+	var n int
+	_, _ = fmt.Sscanf(name, "scene-%d.png", &n)
+	path, err := s.Jobs.StoryPath(j, n)
+	if err != nil {
+		fail(w, 404, "storyboard not found")
+		return
+	}
+	w.Header().Set("Content-Type", "image/png")
+	http.ServeFile(w, r, path)
+}
+
 // rejectJob marks an awaiting_approval job rejected — terminal.
 func (s *Server) rejectJob(w http.ResponseWriter, r *http.Request) {
 	j, err := s.Jobs.Reject(r.PathValue("id"))
