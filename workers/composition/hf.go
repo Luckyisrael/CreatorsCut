@@ -1,0 +1,138 @@
+// Package composition renders scene-based plans (ir.Plan.Scenes) through
+// HyperFrames: the Go side compiles scenes into an HTML project, headless
+// Chrome captures frames, and ffmpeg conforms the audio track.
+package composition
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// hfVersion pins the HyperFrames CLI so projects render identically over
+// time. Bump deliberately, never float.
+const hfVersion = "0.10.21"
+
+// RenderOpts controls one composition render.
+type RenderOpts struct {
+	// WorkDir receives the generated HyperFrames project (kept for debug).
+	WorkDir string
+	// HFQuality maps to hyperframes --quality: draft|looks|delivery.
+	HFQuality string
+	// BrowserPath overrides HYPERFRAMES_BROWSER_PATH (chrome/chromium).
+	BrowserPath string
+	// Timeout bounds the whole render; 0 means no extra bound (ctx rules).
+	Timeout time.Duration
+}
+
+// RunHyperFrames executes the pinned CLI inside projectDir.
+func RunHyperFrames(ctx context.Context, projectDir, outPath string, opts RenderOpts) error {
+	if opts.Timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, opts.Timeout)
+		defer cancel()
+	}
+	bin := os.Getenv("HYPERFRAMES_BIN")
+	if bin == "" {
+		bin = "npx"
+	}
+	args := []string{"--yes", "hyperframes@" + hfVersion, "render",
+		"--quality", hfQuality(opts.HFQuality), "-o", outPath}
+	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd.Dir = projectDir
+	cmd.Env = hfEnv(opts)
+	var buf bytes.Buffer
+	cmd.Stdout = io.MultiWriter(os.Stderr, &buf)
+	cmd.Stderr = io.MultiWriter(os.Stderr, &buf)
+	err := cmd.Run()
+	if err != nil {
+		tail := buf.String()
+		if len(tail) > 2000 {
+			tail = tail[len(tail)-2000:]
+		}
+		return fmt.Errorf("hyperframes render: %w\n%s", err, tail)
+	}
+	if _, err := os.Stat(outPath); err != nil {
+		return fmt.Errorf("hyperframes render: output missing: %w", err)
+	}
+	return nil
+}
+
+func hfQuality(q string) string {
+	switch q {
+	case "delivery":
+		return "delivery"
+	case "looks":
+		return "looks"
+	default:
+		return "draft"
+	}
+}
+
+// hfEnv gives the CLI what it needs: ffmpeg/ffprobe on PATH (it encases and
+// probes media itself) and a Chrome binary instead of its downloader.
+func hfEnv(opts RenderOpts) []string {
+	env := os.Environ()
+	if dir := filepath.Dir(ffmpegFromEnv()); dir != "" && dir != "." {
+		merged := dir + string(os.PathListSeparator) + os.Getenv("PATH")
+		env = replaceEnv(env, "PATH", merged)
+	}
+	browser := opts.BrowserPath
+	if browser == "" {
+		browser = os.Getenv("HYPERFRAMES_BROWSER_PATH")
+	}
+	if browser == "" {
+		for _, cand := range []string{"/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser"} {
+			if _, err := os.Stat(cand); err == nil {
+				browser = cand
+				break
+			}
+		}
+	}
+	if browser != "" {
+		env = replaceEnv(env, "HYPERFRAMES_BROWSER_PATH", browser)
+	}
+	return env
+}
+
+// replaceEnv sets key=value in env, replacing any existing entry so the
+// child never sees duplicates (last-wins semantics differ across platforms).
+func replaceEnv(env []string, key, value string) []string {
+	prefix := key + "="
+	out := env[:0]
+	for _, e := range env {
+		if !strings.HasPrefix(e, prefix) {
+			out = append(out, e)
+		}
+	}
+	return append(out, prefix+value)
+}
+
+func ffmpegFromEnv() string {
+	if v := os.Getenv("FFMPEG_PATH"); v != "" {
+		return v
+	}
+	return "ffmpeg"
+}
+
+func fnum(f float64) string {
+	return strconv.FormatFloat(f, 'f', 3, 64)
+}
+
+// writeFile ensures parent dirs exist then writes content.
+func writeFile(path, content string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(path, []byte(content), 0o644)
+}
+
+// relNoExt trims a leading ./ for tidy generated markup.
+func relNoExt(p string) string { return strings.TrimPrefix(p, "./") }

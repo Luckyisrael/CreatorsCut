@@ -113,3 +113,24 @@ func (s *Scene) Duration() float64 {
 		return (s.Out - s.In) / sp
 	}
 }
+
+// Duration is the plan's total output length: scene spans when the scenes
+// spine is present, otherwise the sum of segment spans.
+func (p *Plan) Duration() float64 {
+	if len(p.Scenes) > 0 {
+		var d float64
+		for _, s := range p.Scenes {
+			d += s.Duration()
+		}
+		return d
+	}
+	var d float64
+	for _, s := range p.Timeline.Segments {
+		sp := s.Speed
+		if sp == 0 {
+			sp = 1
+		}
+		d += (s.Out - s.In) / sp
+	}
+	return d
+}

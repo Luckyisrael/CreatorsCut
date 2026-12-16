@@ -17,6 +17,7 @@ import (
 	"creatorscut/pkg/facts"
 	"creatorscut/pkg/ir"
 	"creatorscut/workers/analyze"
+	"creatorscut/workers/composition"
 	"creatorscut/workers/ingest"
 	"creatorscut/workers/plan"
 	"creatorscut/workers/render"
@@ -33,6 +34,7 @@ func main() {
 		captions = flag.Bool("captions", true, "burn captions when transcript exists")
 		capStyle = flag.String("capstyle", "clean", "caption style id")
 		quality  = flag.String("quality", "preview", "render quality: preview|master")
+		renderer = flag.String("renderer", "auto", "renderer: auto|ffmpeg|composition (auto: scenes→composition)")
 		factsIn  = flag.String("facts", "", "existing facts.json — skip ingest+analyze (assumes -in is final media)")
 		planOnly = flag.Bool("planonly", false, "stop after plan.json — skip render+QA")
 		planIn   = flag.String("plan", "", "existing plan.json — skip plan stage")
@@ -136,21 +138,44 @@ func main() {
 
 	// 4. RENDER — preview.mp4 + QA
 	fmt.Println("[4/4] render…")
-	rn := &render.Stage{
-		WorkDir:  filepath.Join(*work, "render"),
-		Quality:  render.Quality(*quality),
-		MusicDir: os.Getenv("MUSIC_DIR"),
-	}
+	useComp := len(p.Scenes) > 0 && (*renderer == "auto" || *renderer == "composition")
 	var rendered []string
-	if len(p.Meta.Outputs) > 1 {
-		rendered, err = rn.RunAll(ctx, io.Mezzanine, p, f, out)
+	if useComp {
+		hq := "draft"
+		if *quality == "master" {
+			hq = "delivery"
+		}
+		opts := composition.RenderOpts{
+			WorkDir:   filepath.Join(*work, "hf"),
+			HFQuality: hq,
+			Timeout:   3 * time.Hour,
+		}
+		for _, o := range p.Meta.Outputs {
+			dst := filepath.Join(out, "render-"+strings.ReplaceAll(o.Aspect, ":", "x")+".mp4")
+			if len(p.Meta.Outputs) == 1 {
+				dst = filepath.Join(out, "preview.mp4")
+			}
+			if err := composition.Render(ctx, io.Mezzanine, p, o, dst, opts.WorkDir, opts); err != nil {
+				fatal(fmt.Errorf("composition render: %w", err))
+			}
+			rendered = append(rendered, dst)
+		}
 	} else {
-		mp4 := filepath.Join(out, "preview.mp4")
-		err = rn.Run(ctx, io.Mezzanine, p, f, mp4)
-		rendered = []string{mp4}
-	}
-	if err != nil {
-		fatal(fmt.Errorf("render: %w", err))
+		rn := &render.Stage{
+			WorkDir:  filepath.Join(*work, "render"),
+			Quality:  render.Quality(*quality),
+			MusicDir: os.Getenv("MUSIC_DIR"),
+		}
+		if len(p.Meta.Outputs) > 1 {
+			rendered, err = rn.RunAll(ctx, io.Mezzanine, p, f, out)
+		} else {
+			mp4 := filepath.Join(out, "preview.mp4")
+			err = rn.Run(ctx, io.Mezzanine, p, f, mp4)
+			rendered = []string{mp4}
+		}
+		if err != nil {
+			fatal(fmt.Errorf("render: %w", err))
+		}
 	}
 	for _, path := range rendered {
 		fmt.Printf("      done: %s\n", path)

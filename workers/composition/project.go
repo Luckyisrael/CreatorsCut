@@ -1,0 +1,122 @@
+package composition
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"creatorscut/pkg/ir"
+)
+
+// mediaAsset is the project-relative path scenes reference for footage.
+const mediaAsset = "assets/footage.mp4"
+
+// Project is a generated HyperFrames project on disk.
+type Project struct {
+	Dir       string
+	TotalDur  float64
+	Width     int
+	Height    int
+	Scenes    []ir.Scene // source scenes, index-aligned with SceneDur/SceneKind
+	SceneDur  []float64  // output-timeline span per scene, in order
+	SceneKind []string
+}
+
+// BuildProject writes a complete HyperFrames project for p's scenes into
+// dir and links src as the footage asset. Returns the project descriptor.
+func BuildProject(dir string, p *ir.Plan, src string, out ir.Output) (*Project, error) {
+	if len(p.Scenes) == 0 {
+		return nil, fmt.Errorf("composition: plan has no scenes")
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "compositions"), 0o755); err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "assets"), 0o755); err != nil {
+		return nil, err
+	}
+	// HF resolves asset paths relative to the project dir, so the link
+	// target must be absolute — a relative src would dangle inside assets/.
+	abs, err := filepath.Abs(src)
+	if err != nil {
+		return nil, fmt.Errorf("composition: resolve footage path: %w", err)
+	}
+	link := filepath.Join(dir, mediaAsset)
+	_ = os.Remove(link) // clear stale link/file from a previous build
+	if err := os.Symlink(abs, link); err != nil {
+		return nil, fmt.Errorf("composition: link footage asset: %w", err)
+	}
+
+	proj := &Project{Dir: dir, Width: out.Width, Height: out.Height, Scenes: p.Scenes}
+	var hosts strings.Builder
+	start := 0.0
+	for i, s := range p.Scenes {
+		d := s.Duration()
+		id := fmt.Sprintf("scene-%02d", i)
+		if err := writeFile(filepath.Join(dir, "compositions", id+".html"),
+			sceneFile(s, id, out.Width, out.Height)); err != nil {
+			return nil, err
+		}
+		hosts.WriteString(fmt.Sprintf(
+			`<div id="%s" class="clip" data-composition-id="%s" data-composition-src="compositions/%s.html" data-start="%s" data-duration="%s" data-track-index="0" data-track-kind="graphics"></div>`+"\n",
+			id, id, id, fnum(start), fnum(d)))
+		proj.SceneDur = append(proj.SceneDur, d)
+		proj.SceneKind = append(proj.SceneKind, s.Kind)
+		start += d
+	}
+	proj.TotalDur = start
+
+	meta := fmt.Sprintf(`{"id":"creatorscut-%d","name":"creatorscut render","createdAt":"%s"}`,
+		out.Width, "2026-01-01T00:00:00.000Z")
+	pkg := `{"name":"creatorscut-render","private":true,"type":"module","scripts":{"render":"npx --yes hyperframes@` + hfVersion + ` render"}}` + "\n"
+
+	files := map[string]string{
+		"package.json":     pkg,
+		"meta.json":        meta,
+		"hyperframes.json": hfConfig,
+		"index.html":       indexHTML(proj, hosts.String()),
+	}
+	for name, content := range files {
+		if err := writeFile(filepath.Join(dir, name), content); err != nil {
+			return nil, err
+		}
+	}
+	return proj, nil
+}
+
+const hfConfig = `{
+  "$schema": "https://hyperframes.heygen.com/schema/hyperframes.json",
+  "paths": {"blocks": "compositions", "components": "compositions/components", "assets": "assets"},
+  "media": {"autoProxy": true}
+}
+`
+
+// indexHTML is the root composition: one full-frame mount per scene, all
+// back-to-back on a single lane. The root timeline stays empty — the runtime
+// drives each scene's own timeline.
+func indexHTML(p *Project, hosts string) string {
+	return fmt.Sprintf(`<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=%d, height=%d"/>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{margin:0;width:%dpx;height:%dpx;overflow:hidden;background:#000}
+#root{position:relative;width:100%%;height:100%%}
+.clip{position:absolute;inset:0}
+</style>
+</head>
+<body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="%s" data-width="%d" data-height="%d">
+%s</div>
+<script>
+window.__timelines=window.__timelines||{};
+window.__timelines["main"]=gsap.timeline({paused:true});
+window.__timelines["main"].seek(0);
+</script>
+</body>
+</html>`, p.Width, p.Height, p.Width, p.Height,
+		fnum(p.TotalDur), p.Width, p.Height, hosts)
+}
