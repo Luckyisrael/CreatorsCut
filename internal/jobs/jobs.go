@@ -40,7 +40,12 @@ type Job struct {
 	ID         string    `json:"id"`
 	ProjectID  string    `json:"project_id"`
 	SourcePath string    `json:"source_path"`
-	Status     string    `json:"status"`
+	// Mode is "" (footage pipeline) or "promo" (script→voiceover→ad).
+	Mode   string   `json:"mode,omitempty"`
+	Script string   `json:"script,omitempty"` // promo narration text or .txt path
+	Voice  string   `json:"voice,omitempty"`  // promo TTS voice id
+	Assets []string `json:"assets,omitempty"` // promo product/brand files or dirs
+	Status string   `json:"status"`
 	Stage      string    `json:"stage,omitempty"`
 	WorkDir    string    `json:"work_dir"`
 	OutDir     string    `json:"out_dir"`
@@ -99,6 +104,29 @@ func (m *Manager) CreateJob(projectID, srcPath string) (*Job, error) {
 		OutDir:     filepath.Join(m.RootDir, "out", id),
 		CreatedAt:  time.Now().UTC(),
 		UpdatedAt:  time.Now().UTC(),
+	}
+	if err := m.Store.Save("job", j.ID, j); err != nil {
+		return nil, err
+	}
+	return j, nil
+}
+
+// CreatePromo registers an ad/promo job: script narration + optional
+// product assets, no source footage. Runs the same approval gate.
+func (m *Manager) CreatePromo(projectID, script, voice string, assets []string) (*Job, error) {
+	id := fmt.Sprintf("j_%d", time.Now().UnixNano())
+	j := &Job{
+		ID:        id,
+		ProjectID: projectID,
+		Mode:      "promo",
+		Script:    script,
+		Voice:     voice,
+		Assets:    assets,
+		Status:    StatusQueued,
+		WorkDir:   filepath.Join(m.RootDir, "work", id),
+		OutDir:    filepath.Join(m.RootDir, "out", id),
+		CreatedAt: time.Now().UTC(),
+		UpdatedAt: time.Now().UTC(),
 	}
 	if err := m.Store.Save("job", j.ID, j); err != nil {
 		return nil, err
@@ -200,6 +228,10 @@ func (m *Manager) Run(ctx context.Context, j *Job) {
 		m.fail(j, err)
 		return
 	}
+	if j.Mode == "promo" {
+		m.runPromo(ctx, j)
+		return
+	}
 
 	m.setStatus(j, StatusIngesting, "ingest")
 	ing := &ingest.Stage{WorkDir: j.WorkDir}
@@ -278,6 +310,14 @@ func (m *Manager) runRender(ctx context.Context, j *Job) {
 			MusicDir:   os.Getenv("MUSIC_DIR"),
 			SfxDir:     os.Getenv("SFX_DIR"),
 			VoiceSpans: composition.SpeechSpans(f.Transcript.Words, 0.6),
+			AssetsDir:  filepath.Join(j.WorkDir, "assets"),
+		}
+		if j.Mode == "promo" {
+			// Continuous narration under every scene; the voiceover file
+			// is the single voice source (footage legs become silence).
+			if _, err := os.Stat(filepath.Join(j.WorkDir, "voice", "vo.wav")); err == nil {
+				opts.VoiceOver = filepath.Join(j.WorkDir, "voice", "vo.wav")
+			}
 		}
 		for _, o := range p.Meta.Outputs {
 			dst := filepath.Join(j.OutDir, "render-"+strings.ReplaceAll(o.Aspect, ":", "x")+".mp4")

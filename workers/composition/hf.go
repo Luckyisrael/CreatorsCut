@@ -43,6 +43,13 @@ type RenderOpts struct {
 	// ducks deterministically under narration instead of sidechain
 	// compression. Empty falls back to the compressor.
 	VoiceSpans []facts.Interval
+	// AssetsDir holds loose files referenced by image scenes (scene.Src is
+	// a basename resolved under it). Empty disables image assets.
+	AssetsDir string
+	// VoiceOver is a continuous narration track (promo mode: TTS voiceover).
+	// When set it replaces the per-scene footage audio bus entirely — the
+	// voice plays under every scene, cards and images included.
+	VoiceOver string
 }
 
 // RunHyperFrames executes the pinned CLI inside projectDir.

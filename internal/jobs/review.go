@@ -135,7 +135,7 @@ func planRows(p *ir.Plan) []reviewRow {
 				reason: s.Reason, transition: s.Transition,
 				srcIn: s.In, srcOut: s.Out, speed: s.Speed, dur: s.Duration(),
 			}
-			row.hasFootage = s.Kind != ir.SceneCard
+			row.hasFootage = s.Kind == ir.SceneFootage || s.Kind == ir.SceneComposite
 			rows = append(rows, row)
 		}
 		return rows
@@ -182,6 +182,7 @@ func (m *Manager) ensureStoryboards(j *Job, p *ir.Plan, mezz string) error {
 		p.Meta.Outputs[0], filepath.Join(j.WorkDir, "story"), dir, composition.RenderOpts{
 			HFQuality: "draft",
 			Timeout:   15 * time.Minute,
+			AssetsDir: filepath.Join(j.WorkDir, "assets"),
 		})
 	if err != nil {
 		return err

@@ -40,6 +40,7 @@ func (s *Server) routes() {
 	s.Mux.HandleFunc("POST /projects", s.createProject)
 	s.Mux.HandleFunc("GET /projects/{id}/jobs", s.listJobs)
 	s.Mux.HandleFunc("POST /projects/{id}/jobs", s.createJob)
+	s.Mux.HandleFunc("POST /projects/{id}/promo", s.createPromo)
 	s.Mux.HandleFunc("GET /jobs/{id}", s.getJob)
 	s.Mux.HandleFunc("GET /jobs/{id}/plan", s.getPlan)
 	s.Mux.HandleFunc("GET /jobs/{id}/facts", s.getFacts)
@@ -112,6 +113,28 @@ func (s *Server) createJob(w http.ResponseWriter, r *http.Request) {
 	}
 	go s.Jobs.Run(context.Background(), j)
 	respond(w, 202, j, "job queued")
+}
+
+// createPromo registers an ad/promo job: script narration + optional
+// product assets (server-local paths or dirs), no source footage.
+func (s *Server) createPromo(w http.ResponseWriter, r *http.Request) {
+	projectID := r.PathValue("id")
+	var body struct {
+		Script string   `json:"script"`
+		Voice  string   `json:"voice"`
+		Assets []string `json:"assets"`
+	}
+	if err := decode(r, &body); err != nil || body.Script == "" {
+		fail(w, 400, "script is required")
+		return
+	}
+	j, err := s.Jobs.CreatePromo(projectID, body.Script, body.Voice, body.Assets)
+	if err != nil {
+		fail(w, 400, err.Error())
+		return
+	}
+	go s.Jobs.Run(context.Background(), j)
+	respond(w, 202, j, "promo job queued")
 }
 
 func (s *Server) listJobs(w http.ResponseWriter, r *http.Request) {

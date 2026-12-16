@@ -60,6 +60,7 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden}
 .accent-bar{width:18%;height:6px;border-radius:3px;background:` + brandAccent + `;margin-bottom:4%}
 .shot{position:absolute;inset:0}
 .footage{width:100%;height:100%;object-fit:cover;background:#000}
+#still{width:100%;height:100%;object-fit:cover;transform-origin:50% 50%}
 .pip-frame{position:absolute;right:6%;bottom:8%;width:34%;aspect-ratio:9/16;border-radius:24px;overflow:hidden;border:4px solid #fff;box-shadow:0 12px 40px rgba(0,0,0,.45)}
 .pip-frame video{width:100%;height:100%;object-fit:cover}
 .panel-frame{position:absolute;left:6%;bottom:8%;width:46%;aspect-ratio:16/10;border-radius:20px;overflow:hidden;border:4px solid #fff;box-shadow:0 12px 40px rgba(0,0,0,.45)}
@@ -79,9 +80,32 @@ func sceneBody(s ir.Scene, durW, durH int, grade string) string {
 		return footageBody(s, durW, durH, grade)
 	case ir.SceneComposite:
 		return compositeBody(s, durW, durH, grade)
+	case ir.SceneImage:
+		return imageBody(s, durW, durH)
 	default:
 		return cardBody(s, durW, durH)
 	}
+}
+
+// imageBody renders a still asset full-bleed with an optional caption band.
+// src is the project-relative asset path staged by BuildProject.
+func imageBody(s ir.Scene, durW, durH int) string {
+	d := sceneDur(s)
+	if s.Src == "" {
+		return "" // missing asset — the scene root's brand ground shows through
+	}
+	img := fmt.Sprintf(`<img id="still" class="clip" src="%s" alt=""/>`,
+		html.EscapeString(s.Src))
+	text := s.Text
+	if text == "" && len(s.Items) > 0 {
+		text = strings.Join(s.Items, "  •  ")
+	}
+	out := img
+	if text != "" {
+		out += fmt.Sprintf(`<div class="caption-band clip" id="band" data-start="0.2" data-duration="%s"><div class="card-title" id="band-text">%s</div></div>`,
+			fnum(d-0.4), html.EscapeString(text))
+	}
+	return out
 }
 
 // footageBody renders a <video> clip trimmed via data-media-start and
@@ -139,6 +163,15 @@ func sceneJS(s ir.Scene) string {
 	d := sceneDur(s)
 	if s.Kind == ir.SceneFootage || s.Kind == ir.SceneComposite {
 		return `const tl=gsap.timeline({paused:true});` + seamFade(s, d)
+	}
+	if s.Kind == ir.SceneImage {
+		// Ken Burns: a slow push-in keeps a still frame alive without
+		// reading as idle wobble — the zoom performs for the whole scene.
+		js := `const tl=gsap.timeline({paused:true});`
+		if s.Src != "" {
+			js += fmt.Sprintf(`tl.fromTo("#still",{scale:1.0},{scale:1.07,duration:%s,ease:"none"},0);`, fnum(d))
+		}
+		return js + seamFade(s, d)
 	}
 	enter := minf(0.5, d*0.25)
 	var b strings.Builder
