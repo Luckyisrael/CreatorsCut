@@ -189,7 +189,7 @@ caption_band is composite-only (footage + text strip). Unknown component names f
 Directing rules:
 - Total output ~30–90s. REQUIRED STRUCTURE: open on a 3–6s footage hook, then alternate — footage block (2–4 scenes) → card/composite → footage block → card → close on footage or end_card.
 - At least 25% of scenes MUST be kind card or composite; never more than 3 footage scenes in a row. A plan of only footage scenes is a failure.
-- Cards must ADD information (a list, a quote, a framework, a stat) — never just repeat what the speaker said. Lift card text from transcript.chunks: real claims become list_card items, striking lines become quote_card, the thesis becomes text_card.
+- Cards must ADD information (a list, a quote, a framework, a stat) — never just repeat what the speaker said. Lift card text from transcript.chunks: real claims become list_card items, striking lines become quote_card, the thesis becomes text_card. List/steps items are complete phrases (2+ words) — never split one phrase into single-word items.
 - Sample the ENTIRE source timeline — transcript.chunks are time-anchored source seconds; pick the strongest moments spread across the whole video.
 - Drop retakes (facts.takes) and dead air (facts.silences) inside footage ranges; keep speech continuous — narration never stops for a card.
 - facts.shots/cuts are frame-accurate shot boundaries — prefer cutting footage scenes on them over mid-shot.

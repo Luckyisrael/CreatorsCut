@@ -52,8 +52,8 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden}
 .card-wrap{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:8%}
 .card-title{font-weight:800;letter-spacing:-0.02em;text-align:center;line-height:1.08;text-transform:uppercase}
 .card-sub{margin-top:3%;font-weight:500;font-size:.30em;opacity:.72;text-align:center;line-height:1.35;max-width:80%}
-.card-items{margin-top:4%;display:flex;flex-direction:column;gap:2.2%;align-items:flex-start}
-.card-item{display:flex;align-items:center;gap:3%;font-weight:600;font-size:.32em}
+.card-items{margin-top:4%;display:flex;flex-direction:column;gap:2.2%;align-items:flex-start;width:100%}
+.card-item{display:flex;align-items:center;gap:3%;font-weight:600;font-size:.32em;white-space:nowrap}
 .card-item .tick{width:1.1em;height:1.1em;border-radius:50%;background:__ACCENT__;color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:.62em;flex:none}
 .accent-bar{width:18%;height:6px;border-radius:3px;background:__ACCENT__;margin-bottom:4%}
 .shot{position:absolute;inset:0}
@@ -134,7 +134,7 @@ func footageBody(s ir.Scene, durW, durH int, grade string) string {
 // compositeBody is footage with a designed text band — the MVP composite.
 func compositeBody(s ir.Scene, durW, durH int, grade string) string {
 	d := sceneDur(s)
-	vid := fmt.Sprintf(`<video id="footage" class="clip" src="assets/footage.mp4" data-start="0" data-duration="%s" data-media-start="%s" data-playback-rate="%s"%s muted playsinline style="object-fit:cover"></video>`,
+	vid := fmt.Sprintf(`<video id="footage" class="clip footage" src="assets/footage.mp4" data-start="0" data-duration="%s" data-media-start="%s" data-playback-rate="%s"%s muted playsinline style="object-fit:cover"></video>`,
 		fnum(d), fnum(s.In), fnum(speedOf(s)), gradeAttr(grade))
 	text := s.Text
 	if text == "" && len(s.Items) > 0 {
