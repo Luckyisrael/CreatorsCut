@@ -29,7 +29,7 @@ func TestCardBodyRendersTemplate(t *testing.T) {
 		}
 		s := ir.Scene{Kind: ir.SceneCard, Component: c.Canonical, Text: "Headline",
 			Items: []string{"one", "two", "three", "four", "five"}}
-		body := cardBody(s, 1080, 1920)
+		body := cardBody(s, 1080, 1920, DefaultBrandKit)
 		if !strings.Contains(body, `id="`) {
 			t.Errorf("%s: cardBody fell back to bare title (no element ids):\n%s", c.Canonical, body)
 		}
@@ -55,7 +55,7 @@ func TestEntranceSelectorsMatchRenderedIDs(t *testing.T) {
 	}
 	selRe := regexp.MustCompile(`^#([A-Za-z0-9_-]+)$`)
 	for _, sc := range cases {
-		body := cardBody(sc, 1080, 1920)
+		body := cardBody(sc, 1080, 1920, DefaultBrandKit)
 		ids := renderedIDs(body)
 		for _, sel := range entranceSelectors(sc) {
 			m := selRe.FindStringSubmatch(sel)
@@ -74,7 +74,7 @@ func TestEntranceSelectorsMatchRenderedIDs(t *testing.T) {
 // assert its word spans render.
 func TestTypedCardRendersWords(t *testing.T) {
 	s := ir.Scene{Kind: ir.SceneCard, Component: "typed_card", Text: "one two three"}
-	body := cardBody(s, 1080, 1920)
+	body := cardBody(s, 1080, 1920, DefaultBrandKit)
 	for _, id := range []string{"ty-w-0", "ty-w-1", "ty-w-2", "ty-caret"} {
 		if !renderedIDs(body)[id] {
 			t.Errorf("typed_card missing %s in:\n%s", id, body)

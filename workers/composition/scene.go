@@ -12,8 +12,8 @@ import (
 // sceneFile renders one ir.Scene as a HyperFrames sub-composition document.
 // id is the shared host/scene/timeline key (scene-NN); durW/durH are the
 // output canvas pixels.
-func sceneFile(s ir.Scene, id string, durW, durH int, grade string) string {
-	body := sceneBody(s, durW, durH, grade)
+func sceneFile(s ir.Scene, id string, durW, durH int, grade string, kit BrandKit) string {
+	body := sceneBody(s, durW, durH, grade, kit)
 	return fmt.Sprintf(`<!doctype html>
 <html lang="en">
 <head>
@@ -37,27 +37,25 @@ window.__timelines["%s"]=tl;tl.seek(0);
 </script>
 </template>
 </body>
-</html>`, durW, durH, brandGround, baseCSS, cardCSS,
+</html>`, durW, durH, kit.Ground, baseCSSFor(kit), cardCSSFor(kit),
 		id, durW, durH, body, sceneJS(s), id)
 }
 
-const brandGround = "#101014"
-const brandInk = "#f5f2ea"
-const brandAccent = "#e5487f"
+// Brand token defaults live in stylepack.go (DefaultBrandKit).
 
 // baseCSS is shared scene styling. Element font sizes are set inline per
 // canvas width; the px values here are fallbacks only.
-const baseCSS = `
+const baseCSSRaw = `
 *{margin:0;padding:0;box-sizing:border-box}
 html,body{margin:0;width:100%;height:100%;overflow:hidden}
-#root{font-family:Inter,'Helvetica Neue',Arial,sans-serif;color:` + brandInk + `}
+#root{font-family:Inter,'Helvetica Neue',Arial,sans-serif;color:__INK__}
 .card-wrap{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:8%}
 .card-title{font-weight:800;letter-spacing:-0.02em;text-align:center;line-height:1.08;text-transform:uppercase}
 .card-sub{margin-top:3%;font-weight:500;opacity:.72;text-align:center;line-height:1.35;max-width:80%}
 .card-items{margin-top:4%;display:flex;flex-direction:column;gap:2.2%;align-items:flex-start}
 .card-item{display:flex;align-items:center;gap:3%;font-weight:600}
-.card-item .tick{width:1.1em;height:1.1em;border-radius:50%;background:` + brandAccent + `;color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:.62em;flex:none}
-.accent-bar{width:18%;height:6px;border-radius:3px;background:` + brandAccent + `;margin-bottom:4%}
+.card-item .tick{width:1.1em;height:1.1em;border-radius:50%;background:__ACCENT__;color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:.62em;flex:none}
+.accent-bar{width:18%;height:6px;border-radius:3px;background:__ACCENT__;margin-bottom:4%}
 .shot{position:absolute;inset:0}
 .footage{width:100%;height:100%;object-fit:cover;background:#000}
 #still{width:100%;height:100%;object-fit:cover;transform-origin:50% 50%}
@@ -67,14 +65,16 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden}
 .panel-frame video{width:100%;height:100%;object-fit:cover}
 .split-frame{position:absolute;right:0;top:0;bottom:0;width:52%}
 .split-frame video{width:100%;height:100%;object-fit:cover}
-.split-panel{position:absolute;left:0;top:0;bottom:0;width:48%;background:` + brandGround + `;display:flex;align-items:center;justify-content:center;padding:6%}
+.split-panel{position:absolute;left:0;top:0;bottom:0;width:48%;background:__GROUND__;display:flex;align-items:center;justify-content:center;padding:6%}
 .caption-band{position:absolute;top:auto;left:8%;right:8%;bottom:12%;background:rgba(0,0,0,.55);border-radius:16px;padding:4% 5%;backdrop-filter:blur(6px)}
 `
+
+func baseCSSFor(kit BrandKit) string { return kitCSS(baseCSSRaw, kit) }
 
 // sceneBody emits the inner HTML for a scene. durW is canvas width used to
 // scale type sizes. grade is a raw data-color-grading JSON payload ("")
 // applied to footage elements.
-func sceneBody(s ir.Scene, durW, durH int, grade string) string {
+func sceneBody(s ir.Scene, durW, durH int, grade string, kit BrandKit) string {
 	switch s.Kind {
 	case ir.SceneFootage:
 		return footageBody(s, durW, durH, grade)
@@ -83,7 +83,7 @@ func sceneBody(s ir.Scene, durW, durH int, grade string) string {
 	case ir.SceneImage:
 		return imageBody(s, durW, durH)
 	default:
-		return cardBody(s, durW, durH)
+		return cardBody(s, durW, durH, kit)
 	}
 }
 
@@ -116,7 +116,7 @@ func footageBody(s ir.Scene, durW, durH int, grade string) string {
 	if layout == "" {
 		layout = ir.LayoutFull
 	}
-	vid := fmt.Sprintf(`<video id="footage" class="clip" src="assets/footage.mp4" data-start="0" data-duration="%s" data-media-start="%s" data-playback-rate="%s"%s muted playsinline></video>`,
+	vid := fmt.Sprintf(`<video id="footage" class="clip footage" src="assets/footage.mp4" data-start="0" data-duration="%s" data-media-start="%s" data-playback-rate="%s"%s muted playsinline></video>`,
 		fnum(d), fnum(s.In), fnum(speedOf(s)), gradeAttr(grade))
 	switch layout {
 	case ir.LayoutPiP:

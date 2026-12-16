@@ -200,11 +200,12 @@ func main() {
 		}
 		grades := strings.Split(*variants, ",")
 		opts := composition.RenderOpts{
-			WorkDir:  filepath.Join(*work, "hf-cmp"),
-			HFQuality: "draft",
-			Timeout:  3 * time.Hour,
-			MusicDir: os.Getenv("MUSIC_DIR"),
-			SfxDir:   os.Getenv("SFX_DIR"),
+			WorkDir:      filepath.Join(*work, "hf-cmp"),
+			HFQuality:    "draft",
+			Timeout:      3 * time.Hour,
+			MusicDir:     os.Getenv("MUSIC_DIR"),
+			SfxDir:       os.Getenv("SFX_DIR"),
+			BrandKitsDir: os.Getenv("BRAND_KITS_DIR"),
 		}
 		sheet := filepath.Join(out, "compare.png")
 		if _, err := composition.CompareVariants(ctx, io.Mezzanine, p, p.Meta.Outputs[0],
@@ -225,13 +226,14 @@ func main() {
 			hq = "delivery"
 		}
 		opts := composition.RenderOpts{
-			WorkDir:    filepath.Join(*work, "hf"),
-			HFQuality:  hq,
-			Timeout:    3 * time.Hour,
-			MusicDir:   os.Getenv("MUSIC_DIR"),
-			SfxDir:     os.Getenv("SFX_DIR"),
-			VoiceSpans: composition.SpeechSpans(f.Transcript.Words, 0.6),
-			AssetsDir:  filepath.Join(*work, "assets"),
+			WorkDir:      filepath.Join(*work, "hf"),
+			HFQuality:    hq,
+			Timeout:      3 * time.Hour,
+			MusicDir:     os.Getenv("MUSIC_DIR"),
+			SfxDir:       os.Getenv("SFX_DIR"),
+			VoiceSpans:   composition.SpeechSpans(f.Transcript.Words, 0.6),
+			AssetsDir:    filepath.Join(*work, "assets"),
+			BrandKitsDir: os.Getenv("BRAND_KITS_DIR"),
 		}
 		if promoMode {
 			opts.VoiceOver = filepath.Join(*work, "voice", "vo.wav")

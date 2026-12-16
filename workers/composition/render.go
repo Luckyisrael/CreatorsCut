@@ -40,7 +40,8 @@ func Render(ctx context.Context, src string, p *ir.Plan, out ir.Output, dst, wor
 	} else if plan.Meta.Grade != "" {
 		fmt.Fprintf(os.Stderr, "[composition] grade %q unresolved, rendering ungraded: %v\n", plan.Meta.Grade, err)
 	}
-	proj, err := BuildProject(projDir, &plan, src, out, grade, opts.AssetsDir)
+	kit := LoadBrandKit(plan.Meta.BrandKit, opts.BrandKitsDir)
+	proj, err := BuildProject(projDir, &plan, src, out, grade, opts.AssetsDir, kit)
 	if err != nil {
 		return err
 	}
