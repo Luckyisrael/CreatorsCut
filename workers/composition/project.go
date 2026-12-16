@@ -44,14 +44,26 @@ func BuildProject(dir string, p *ir.Plan, src string, out ir.Output, grade strin
 	}
 	// HF resolves asset paths relative to the project dir, so the link
 	// target must be absolute — a relative src would dangle inside assets/.
-	abs, err := filepath.Abs(src)
-	if err != nil {
-		return nil, fmt.Errorf("composition: resolve footage path: %w", err)
+	needsFootage := false
+	for _, s := range p.Scenes {
+		if s.Kind == ir.SceneFootage || s.Kind == ir.SceneComposite {
+			needsFootage = true
+			break
+		}
 	}
-	link := filepath.Join(dir, mediaAsset)
-	_ = os.Remove(link) // clear stale link/file from a previous build
-	if err := os.Symlink(abs, link); err != nil {
-		return nil, fmt.Errorf("composition: link footage asset: %w", err)
+	if needsFootage {
+		abs, err := filepath.Abs(src)
+		if err != nil {
+			return nil, fmt.Errorf("composition: resolve footage path: %w", err)
+		}
+		if _, err := os.Stat(abs); err != nil {
+			return nil, fmt.Errorf("composition: footage source missing: %w", err)
+		}
+		link := filepath.Join(dir, mediaAsset)
+		_ = os.Remove(link) // clear stale link/file from a previous build
+		if err := os.Symlink(abs, link); err != nil {
+			return nil, fmt.Errorf("composition: link footage asset: %w", err)
+		}
 	}
 
 	proj := &Project{Dir: dir, Width: out.Width, Height: out.Height, Scenes: p.Scenes}

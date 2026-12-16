@@ -23,7 +23,7 @@ func sceneFile(s ir.Scene, id string, durW, durH int, grade string, kit BrandKit
 <template>
 <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
 <style>
-#root{position:absolute;inset:0;width:%dpx;height:%dpx;overflow:hidden;background:%s}
+#root{position:absolute;inset:0;width:%dpx;height:%dpx;overflow:hidden;background:%s;font-size:%dpx}
 .clip{position:absolute;inset:0}
 %s
 %s
@@ -37,7 +37,7 @@ window.__timelines["%s"]=tl;tl.seek(0);
 </script>
 </template>
 </body>
-</html>`, durW, durH, kit.Ground, baseCSSFor(kit), cardCSSFor(kit),
+</html>`, durW, durH, kit.Ground, durW/10, baseCSSFor(kit), cardCSSFor(kit),
 		id, durW, durH, body, sceneJS(s), id)
 }
 
@@ -51,9 +51,9 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden}
 #root{font-family:Inter,'Helvetica Neue',Arial,sans-serif;color:__INK__}
 .card-wrap{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:8%}
 .card-title{font-weight:800;letter-spacing:-0.02em;text-align:center;line-height:1.08;text-transform:uppercase}
-.card-sub{margin-top:3%;font-weight:500;opacity:.72;text-align:center;line-height:1.35;max-width:80%}
+.card-sub{margin-top:3%;font-weight:500;font-size:.30em;opacity:.72;text-align:center;line-height:1.35;max-width:80%}
 .card-items{margin-top:4%;display:flex;flex-direction:column;gap:2.2%;align-items:flex-start}
-.card-item{display:flex;align-items:center;gap:3%;font-weight:600}
+.card-item{display:flex;align-items:center;gap:3%;font-weight:600;font-size:.32em}
 .card-item .tick{width:1.1em;height:1.1em;border-radius:50%;background:__ACCENT__;color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:.62em;flex:none}
 .accent-bar{width:18%;height:6px;border-radius:3px;background:__ACCENT__;margin-bottom:4%}
 .shot{position:absolute;inset:0}
@@ -102,8 +102,8 @@ func imageBody(s ir.Scene, durW, durH int) string {
 	}
 	out := img
 	if text != "" {
-		out += fmt.Sprintf(`<div class="caption-band clip" id="band" data-start="0.2" data-duration="%s"><div class="card-title" id="band-text">%s</div></div>`,
-			fnum(d-0.4), html.EscapeString(text))
+		out += fmt.Sprintf(`<div class="caption-band clip" id="band" data-start="0.2" data-duration="%s"><div class="card-title" id="band-text" style="font-size:%dpx">%s</div></div>`,
+			fnum(d-0.4), titleSize(durW)/2, html.EscapeString(text))
 	}
 	return out
 }
@@ -143,8 +143,8 @@ func compositeBody(s ir.Scene, durW, durH int, grade string) string {
 	if text == "" {
 		return vid
 	}
-	return vid + fmt.Sprintf(`<div class="caption-band clip" id="band" data-start="0.2" data-duration="%s"><div class="card-title" id="band-text">%s</div></div>`,
-		fnum(d-0.4), html.EscapeString(text))
+	return vid + fmt.Sprintf(`<div class="caption-band clip" id="band" data-start="0.2" data-duration="%s"><div class="card-title" id="band-text" style="font-size:%dpx">%s</div></div>`,
+		fnum(d-0.4), titleSize(durW)/2, html.EscapeString(text))
 }
 
 // gradeAttr renders the data-color-grading attribute for a resolved grade
@@ -293,14 +293,17 @@ func speedOf(s ir.Scene) float64 {
 	return s.Speed
 }
 
-// titleSize scales headline type to canvas width (~5.2% of width, capped).
+// titleSize scales headline type to canvas width (~10.5% of width,
+// capped). At 5% headlines vanished on a 1080x1920 frame (frame
+// inspection on the New.mp4 lab render) — reference cards run
+// 10–14% of width.
 func titleSize(w int) int {
-	sz := w * 52 / 1000
-	if sz < 40 {
-		sz = 40
+	sz := w * 105 / 1000
+	if sz < 48 {
+		sz = 48
 	}
-	if sz > 120 {
-		sz = 120
+	if sz > 200 {
+		sz = 200
 	}
 	return sz
 }
