@@ -30,6 +30,9 @@ type RenderOpts struct {
 	HFQuality string
 	// BrowserPath overrides HYPERFRAMES_BROWSER_PATH (chrome/chromium).
 	BrowserPath string
+	// BrandKitsDir resolves plan.Meta.BrandKit style packs (empty →
+	// BRAND_KITS_DIR env or the repo's styles/brand-kits).
+	BrandKitsDir string
 	// Timeout bounds the whole render; 0 means no extra bound (ctx rules).
 	Timeout time.Duration
 	// MusicDir resolves plan.Audio.Music ids to audio files, same contract

@@ -73,7 +73,7 @@ func cardTemplateName(component string) string {
 }
 
 // cardBody renders the scene's component template. durW/durH are canvas px.
-func cardBody(s ir.Scene, durW, durH int) string {
+func cardBody(s ir.Scene, durW, durH int, kit BrandKit) string {
 	title, items := cardParts(s)
 	component := ir.CanonicalComponent(s.Component)
 	tpl := cardTemplates[cardTemplateName(component)]
@@ -85,7 +85,7 @@ func cardBody(s ir.Scene, durW, durH int) string {
 		Items:  items,
 		Words:  strings.Fields(title),
 		End:    component == "end_card",
-		Accent: brandAccent,
+		Accent: kit.Accent,
 		W:      durW,
 	}
 	var b bytes.Buffer

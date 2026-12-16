@@ -37,21 +37,21 @@ const (
 
 // Job is one render request against a project.
 type Job struct {
-	ID         string    `json:"id"`
-	ProjectID  string    `json:"project_id"`
-	SourcePath string    `json:"source_path"`
+	ID         string `json:"id"`
+	ProjectID  string `json:"project_id"`
+	SourcePath string `json:"source_path"`
 	// Mode is "" (footage pipeline) or "promo" (script→voiceover→ad).
-	Mode   string   `json:"mode,omitempty"`
-	Script string   `json:"script,omitempty"` // promo narration text or .txt path
-	Voice  string   `json:"voice,omitempty"`  // promo TTS voice id
-	Assets []string `json:"assets,omitempty"` // promo product/brand files or dirs
-	Status string   `json:"status"`
-	Stage      string    `json:"stage,omitempty"`
-	WorkDir    string    `json:"work_dir"`
-	OutDir     string    `json:"out_dir"`
-	Error      string    `json:"error,omitempty"`
-	CreatedAt  time.Time `json:"created_at"`
-	UpdatedAt  time.Time `json:"updated_at"`
+	Mode      string    `json:"mode,omitempty"`
+	Script    string    `json:"script,omitempty"` // promo narration text or .txt path
+	Voice     string    `json:"voice,omitempty"`  // promo TTS voice id
+	Assets    []string  `json:"assets,omitempty"` // promo product/brand files or dirs
+	Status    string    `json:"status"`
+	Stage     string    `json:"stage,omitempty"`
+	WorkDir   string    `json:"work_dir"`
+	OutDir    string    `json:"out_dir"`
+	Error     string    `json:"error,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // Project groups jobs + artifacts.
@@ -304,13 +304,14 @@ func (m *Manager) runRender(ctx context.Context, j *Job) {
 			hq = "delivery"
 		}
 		opts := composition.RenderOpts{
-			WorkDir:    filepath.Join(j.WorkDir, "hf"),
-			HFQuality:  hq,
-			Timeout:    3 * time.Hour,
-			MusicDir:   os.Getenv("MUSIC_DIR"),
-			SfxDir:     os.Getenv("SFX_DIR"),
-			VoiceSpans: composition.SpeechSpans(f.Transcript.Words, 0.6),
-			AssetsDir:  filepath.Join(j.WorkDir, "assets"),
+			WorkDir:      filepath.Join(j.WorkDir, "hf"),
+			HFQuality:    hq,
+			Timeout:      3 * time.Hour,
+			MusicDir:     os.Getenv("MUSIC_DIR"),
+			SfxDir:       os.Getenv("SFX_DIR"),
+			VoiceSpans:   composition.SpeechSpans(f.Transcript.Words, 0.6),
+			AssetsDir:    filepath.Join(j.WorkDir, "assets"),
+			BrandKitsDir: os.Getenv("BRAND_KITS_DIR"),
 		}
 		if j.Mode == "promo" {
 			// Continuous narration under every scene; the voiceover file
