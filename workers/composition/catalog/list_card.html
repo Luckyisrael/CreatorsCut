@@ -1,0 +1,1 @@
+<div class="card-wrap" style="align-items:flex-start;left:12%;right:12%">{{if .Title}}<div class="card-title" id="lc-title" style="font-size:{{.TS 0.75}}px;align-self:center">{{.Title}}</div>{{end}}<div class="card-items">{{range $i, $it := .Items}}<div class="card-item" id="lc-item-{{$i}}"><span class="tick">✓</span><span>{{$it}}</span></div>{{end}}</div></div>

@@ -33,10 +33,16 @@ func Render(ctx context.Context, src string, p *ir.Plan, out ir.Output, dst, wor
 		return err
 	}
 	music := ""
+	var sfx []sfxClip
 	if p.Audio != nil {
 		music = render.MusicFile(opts.MusicDir, p.Audio.Music)
+		for _, e := range p.Audio.SFX {
+			if f := sfxFile(opts.SfxDir, e.Name); f != "" {
+				sfx = append(sfx, sfxClip{path: f, at: e.At})
+			}
+		}
 	}
-	if err := muxAudio(ctx, src, proj, raw, dst, music); err != nil {
+	if err := muxAudio(ctx, src, proj, raw, dst, music, sfx); err != nil {
 		return fmt.Errorf("composition audio: %w", err)
 	}
 	if _, err := os.Stat(dst); err != nil {
@@ -45,10 +51,43 @@ func Render(ctx context.Context, src string, p *ir.Plan, out ir.Output, dst, wor
 	return nil
 }
 
+// sfxClip is one resolved sound effect: file path + output-timeline offset.
+type sfxClip struct {
+	path string
+	at   float64
+}
+
+// sfxFile resolves an event name to an audio file under dir: exact path,
+// then dir/name, then the first dir/name.* match. Empty dir or no match
+// returns "" — missing SFX must never fail a render.
+func sfxFile(dir, name string) string {
+	if dir == "" || name == "" {
+		return ""
+	}
+	if filepath.IsAbs(name) {
+		if _, err := os.Stat(name); err == nil {
+			return name
+		}
+		return ""
+	}
+	for _, cand := range []string{name, name + ".wav", name + ".mp3", name + ".m4a", name + ".ogg"} {
+		p := filepath.Join(dir, cand)
+		if _, err := os.Stat(p); err == nil {
+			return p
+		}
+	}
+	matches, _ := filepath.Glob(filepath.Join(dir, name+".*"))
+	if len(matches) > 0 {
+		return matches[0]
+	}
+	return ""
+}
+
 // muxAudio builds the output audio track: footage scenes play their source
-// range (retimed), card/mute scenes contribute silence, then loudnorm.
+// range (retimed), card/mute scenes contribute silence, then music ducks
+// under the voice bus, SFX land at their timestamps, and loudnorm finishes.
 // Video is stream-copied from the HyperFrames render.
-func muxAudio(ctx context.Context, src string, proj *Project, videoPath, dst, music string) error {
+func muxAudio(ctx context.Context, src string, proj *Project, videoPath, dst, music string, sfx []sfxClip) error {
 	probe, err := media.FFProbe(ctx, src)
 	if err != nil {
 		return err
@@ -97,15 +136,38 @@ func muxAudio(ctx context.Context, src string, proj *Project, videoPath, dst, mu
 	}
 	fc.WriteString(strings.Join(refs, ""))
 	fc.WriteString(fmt.Sprintf(" concat=n=%d:v=0:a=1 [acat];", n))
+	// Final bus: voice always leads (amix duration=first bounds the mix),
+	// ducked music and SFX are beds mixed in beside it.
+	voice := "[acat]"
+	var beds []string
+	sfxBase := 2 // input index of the first sfx file
 	if music != "" {
-		// Music bed: quiet loop ducked under the voice bus, same chain as
-		// the ffmpeg render path.
+		sfxBase = 3
 		fc.WriteString("[2:a]aformat=sample_rates=48000:channel_layouts=stereo,volume=0.14,apad[mus];" +
 			"[acat]asplit=2[voice][key];" +
-			"[mus][key]sidechaincompress=threshold=0.02:ratio=8:attack=20:release=400[duck];" +
-			"[duck][voice]amix=inputs=2:duration=first:dropout_transition=2,loudnorm=I=-16:TP=-1.5:LRA=11[aout]")
+			"[mus][key]sidechaincompress=threshold=0.02:ratio=8:attack=20:release=400[duck];")
+		voice = "[voice]"
+		beds = append(beds, "[duck]")
+	}
+	for j, s := range sfx {
+		ms := int(s.at * 1000)
+		if ms < 0 {
+			ms = 0
+		}
+		lbl := fmt.Sprintf("[sfx%d]", j)
+		beds = append(beds, lbl)
+		fc.WriteString(fmt.Sprintf("[%d:a]aformat=sample_rates=48000:channel_layouts=stereo,adelay=%d|%d,volume=0.9,apad%s;",
+			sfxBase+j, ms, ms, lbl))
+	}
+	if len(beds) == 0 {
+		fc.WriteString(voice + "loudnorm=I=-16:TP=-1.5:LRA=11[aout]")
 	} else {
-		fc.WriteString("[acat]loudnorm=I=-16:TP=-1.5:LRA=11[aout]")
+		mix := voice
+		for _, b := range beds {
+			mix += b
+		}
+		fc.WriteString(fmt.Sprintf("%samix=inputs=%d:duration=first:dropout_transition=2,loudnorm=I=-16:TP=-1.5:LRA=11[aout]",
+			mix, len(beds)+1))
 	}
 
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
@@ -114,6 +176,9 @@ func muxAudio(ctx context.Context, src string, proj *Project, videoPath, dst, mu
 	args := []string{"-y", "-i", videoPath, "-i", src}
 	if music != "" {
 		args = append(args, "-stream_loop", "-1", "-i", music)
+	}
+	for _, s := range sfx {
+		args = append(args, "-i", s.path)
 	}
 	args = append(args, "-filter_complex", fc.String(),
 		"-map", "0:v", "-map", "[aout]",
