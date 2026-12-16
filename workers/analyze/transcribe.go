@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -30,6 +31,8 @@ func (s *Stage) transcribe(ctx context.Context, wav string, f *facts.Facts) erro
 	if os.Getenv("TRANSCRIBE_ENGINE") != "whisper" {
 		if err := s.transcribeHF(ctx, wav, f); err == nil {
 			return nil
+		} else {
+			log.Printf("[analyze] hf transcribe failed (%v) — falling back to whisper sidecar", err)
 		}
 	}
 	return s.transcribeWhisper(ctx, wav, f)

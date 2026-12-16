@@ -4,6 +4,7 @@ import (
 	"embed"
 	"encoding/json"
 	"fmt"
+	"log"
 	"regexp"
 	"strconv"
 	"sync"
@@ -52,6 +53,7 @@ func registry() (map[string]*registryComp, error) {
 			c, err := loadRegistryComp(e.Name())
 			if err != nil {
 				registryErr = fmt.Errorf("registry %s: %w", e.Name(), err)
+				log.Printf("[composition] %v — registry scenes will degrade to cards", registryErr)
 				return
 			}
 			registryMap[c.Name] = c

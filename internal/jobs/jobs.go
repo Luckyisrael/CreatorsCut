@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -154,7 +155,9 @@ func (m *Manager) setStatus(j *Job, status, stage string) {
 	j.Status = status
 	j.Stage = stage
 	j.UpdatedAt = time.Now().UTC()
-	_ = m.Store.Save("job", j.ID, j)
+	if err := m.Store.Save("job", j.ID, j); err != nil {
+		log.Printf("[jobs] save status %s for %s: %v", status, j.ID, err)
+	}
 	switch status {
 	case StatusAwaitingApproval:
 		m.notify(j, "edit plan ready for review")
@@ -175,7 +178,9 @@ func (m *Manager) fail(j *Job, err error) {
 	j.Status = StatusFailed
 	j.Error = err.Error()
 	j.UpdatedAt = time.Now().UTC()
-	_ = m.Store.Save("job", j.ID, j)
+	if err := m.Store.Save("job", j.ID, j); err != nil {
+		log.Printf("[jobs] save failure for %s: %v", j.ID, err)
+	}
 	m.notify(j, "job failed: "+err.Error())
 }
 
@@ -323,9 +328,18 @@ func (m *Manager) quality() render.Quality {
 }
 
 func writeArtifact(dir, name string, v any) {
-	_ = os.MkdirAll(dir, 0o755)
-	b, _ := json.MarshalIndent(v, "", "  ")
-	_ = os.WriteFile(filepath.Join(dir, name), b, 0o644)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		log.Printf("[jobs] artifact dir %s: %v", dir, err)
+		return
+	}
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		log.Printf("[jobs] marshal %s: %v", name, err)
+		return
+	}
+	if err := os.WriteFile(filepath.Join(dir, name), b, 0o644); err != nil {
+		log.Printf("[jobs] write %s: %v", name, err)
+	}
 }
 
 func readArtifact(dir, name string, v any) error {
