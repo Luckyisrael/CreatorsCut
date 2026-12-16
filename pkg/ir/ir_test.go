@@ -67,6 +67,9 @@ func TestRejectsBadPlans(t *testing.T) {
 		{"negative at", func(p *Plan) { p.Overlays[0].At = -0.5 }},
 		{"bad caption mode", func(p *Plan) { p.Captions.Mode = "karaoke" }},
 		{"duck too hot", func(p *Plan) { p.Audio.DuckDB = 5 }},
+		{"registry scene without params", func(p *Plan) {
+			p.Scenes = []Scene{{Kind: SceneCard, Component: "social-proof-card", Dur: 2}}
+		}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -114,5 +117,15 @@ func TestScenePlans(t *testing.T) {
 				t.Fatal("expected validation error, got nil")
 			}
 		})
+	}
+}
+
+func TestRegistrySceneWithParamsPasses(t *testing.T) {
+	q := validPlan()
+	q.Timeline = Timeline{}
+	q.Scenes = []Scene{{Kind: SceneCard, Component: "social-proof-card", Dur: 2,
+		Params: map[string]any{"title": "Real content"}}}
+	if err := q.Validate(); err != nil {
+		t.Fatalf("expected registry scene with params to pass, got %v", err)
 	}
 }

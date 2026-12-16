@@ -35,6 +35,26 @@ var SceneComponents = []SceneComponent{
 		Desc: "composite only: footage + text strip near bottom; text=the line"},
 }
 
+// RegistryComponents are vendored HyperFrames registry blocks mounted by
+// the composition renderer (workers/composition/registry/). They ship
+// with demo content, so a scene using one MUST carry Params with real
+// content — the validator enforces it (see Scene.validate). Keep in sync
+// with workers/composition/registry/ directory names.
+var RegistryComponents = []string{
+	"chart-story", "decline-chart", "grid-card-assemble", "notes-typing",
+	"pan-stations", "social-proof-card", "state-chip-rail",
+	"testimonial-card", "tilt-card", "titlecard-calm",
+}
+
+func IsRegistryComponent(name string) bool {
+	for _, n := range RegistryComponents {
+		if name == n {
+			return true
+		}
+	}
+	return false
+}
+
 // CanonicalComponent maps any accepted component name (canonical or alias)
 // to its canonical form. Unknown names pass through unchanged so callers can
 // apply their own fallback.

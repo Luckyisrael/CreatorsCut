@@ -197,6 +197,7 @@ Directing rules:
 - facts.look describes the footage's grade (luma/contrast/warmth); set meta.grade to complement it, not fight it.
 - Use pip/split/panel layouts or composite scenes when a graphic moment still needs the face visible.
 - Keep card text short — it renders large, 1–6 words per line ideal.
+- Never invent facts: no fabricated numbers, names, quotes, or metrics — card text must trace to transcript.chunks/facts. Registry components require params filled with real content from the facts; if you cannot fill one, do not use it.
 `)
 	b.WriteString(p.AssetsManifest)
 	b.WriteString(p.RegistryManifest)
@@ -247,6 +248,7 @@ Ad structure — this is a commercial, not a reel:
 - CLOSE: end_card or a registry component (social-proof-card, chart-story) with the CTA — price, URL, "link in bio".
 - Total duration MUST roughly equal the voiceover length in facts.meta.duration — scenes play back-to-back and the narration never stops. Slightly under is fine; never over.
 - The script below is what the voiceover SPEAKS — card/image text should complement it, not repeat it verbatim.
+- Never invent facts: no fabricated numbers, metrics, or claims beyond the script and image list. Registry components require params with real script content — if you cannot fill one, skip it.
 
 The script (voiceover):
 ` + p.Script + `

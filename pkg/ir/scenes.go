@@ -77,6 +77,9 @@ func (s *Scene) validate(i int) error {
 		if s.Dur <= 0 {
 			return fmt.Errorf("scenes[%d]: %s requires dur > 0", i, s.Kind)
 		}
+		if IsRegistryComponent(s.Component) && len(s.Params) == 0 {
+			return fmt.Errorf("scenes[%d]: registry component %q requires params with real content (demo content must never render)", i, s.Component)
+		}
 	case SceneImage:
 		if s.Src == "" {
 			return fmt.Errorf("scenes[%d]: image requires src (asset filename)", i)
@@ -90,6 +93,9 @@ func (s *Scene) validate(i int) error {
 		}
 		if s.Dur <= 0 {
 			return fmt.Errorf("scenes[%d]: %s requires dur > 0", i, s.Kind)
+		}
+		if IsRegistryComponent(s.Component) && len(s.Params) == 0 {
+			return fmt.Errorf("scenes[%d]: registry component %q requires params with real content (demo content must never render)", i, s.Component)
 		}
 		if s.In < 0 || s.Out <= s.In {
 			return fmt.Errorf("scenes[%d]: composite requires valid footage range in=%v out=%v", i, s.In, s.Out)
