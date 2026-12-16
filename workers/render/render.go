@@ -3,6 +3,7 @@ package render
 import (
 	"context"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -130,6 +131,8 @@ func (s *Stage) renderOne(ctx context.Context, src string, p *ir.Plan, f *facts.
 		for _, e := range p.Audio.SFX {
 			if f := media.SfxFile(s.SfxDir, e.Name); f != "" {
 				sfx = append(sfx, sfxEvent{path: f, at: e.At})
+			} else {
+				log.Printf("[render] sfx %q unresolved — skipped", e.Name)
 			}
 		}
 	}

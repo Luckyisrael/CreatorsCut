@@ -77,6 +77,25 @@ the smoke test built projects but never asserted on the HTML, which is
 how this shipped. Render completed: 33.3s h264+aac, 4.5MB, ~3.5min
 including the check gate.
 
+## Hardening: making silent fallbacks loud
+
+The template bug survived because fallbacks were silent *and* untested.
+Follow-up pass:
+
+- `cardTemplateName()` is now the single resolution point — `cardBody`
+  and `entranceSelectors` both key on it, so aliases/fallbacks can't
+  diverge again.
+- `catalog_test.go` iterates `ir.SceneComponents` automatically (new
+  components are covered the day they're added) and asserts the real
+  contract: **every GSAP selector must exist as an id in the rendered
+  HTML**. Verified live: fresh card project through `hyperframes check`
+  now reports **zero runtime warnings** (was 36).
+- Degradations now log instead of vanishing: unresolved music/SFX
+  (both render paths), registry load failure, HF measure/transcribe
+  fallbacks, check-gate findings (top 10 with code+message+timestamp,
+  not just counts), job store/artifact write failures.
+- `check_test.go` covers the mixed log+JSON output parsing.
+
 ## Still parked (deliberately)
 
 - **TTS/voice/avatar/lipsync/clones** — users record their own footage;

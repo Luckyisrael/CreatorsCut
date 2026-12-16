@@ -2,6 +2,7 @@ package composition
 
 import (
 	"context"
+	"log"
 	"path/filepath"
 
 	"creatorscut/pkg/ir"
@@ -21,8 +22,10 @@ func resolveAssets(ctx context.Context, workDir string, p *ir.Plan, opts RenderO
 
 	music := render.MusicFile(opts.MusicDir, p.Audio.Music)
 	if music == "" && p.Audio.Music != "" {
-		if p, err := media.MediaUseResolve(ctx, mediaDir, "bgm", p.Audio.Music); err == nil {
-			music = p
+		if r, err := media.MediaUseResolve(ctx, mediaDir, "bgm", p.Audio.Music); err == nil {
+			music = r
+		} else {
+			log.Printf("[composition] music %q unresolved (%v) — rendering without bed", p.Audio.Music, err)
 		}
 	}
 
@@ -36,6 +39,8 @@ func resolveAssets(ctx context.Context, workDir string, p *ir.Plan, opts RenderO
 		}
 		if f != "" {
 			sfx = append(sfx, sfxClip{path: f, at: e.At})
+		} else {
+			log.Printf("[composition] sfx %q unresolved — skipped", e.Name)
 		}
 	}
 	return music, sfx

@@ -12,11 +12,21 @@ import (
 	"creatorscut/pkg/media"
 )
 
+// checkFinding is one lint/runtime/layout finding.
+type checkFinding struct {
+	Code     string  `json:"code"`
+	Severity string  `json:"severity"`
+	Message  string  `json:"message"`
+	File     string  `json:"sourceFile"`
+	Time     float64 `json:"time"`
+}
+
 // checkSection is one verifier inside `hyperframes check` output.
 type checkSection struct {
-	OK           bool `json:"ok"`
-	ErrorCount   int  `json:"errorCount"`
-	WarningCount int  `json:"warningCount"`
+	OK           bool           `json:"ok"`
+	ErrorCount   int            `json:"errorCount"`
+	WarningCount int            `json:"warningCount"`
+	Findings     []checkFinding `json:"findings"`
 }
 
 // checkReport is the subset of `hyperframes check --json` we gate on.
@@ -132,11 +142,31 @@ func gateCheck(ctx context.Context, projectDir string, opts RenderOpts) error {
 	if err != nil || report == nil {
 		return err
 	}
+	for _, f := range report.topFindings(10) {
+		fmt.Fprintf(os.Stderr, "[composition] check %s %s: %s (%s @%.1fs)\n", f.Severity, f.Code, f.Message, f.File, f.Time)
+	}
 	if w := report.warnings(); w > 0 {
-		fmt.Fprintf(os.Stderr, "[composition] hyperframes check: %d warnings (safe-zone/type-floor/craft) — review .hyperframes check report\n", w)
+		fmt.Fprintf(os.Stderr, "[composition] hyperframes check: %d warnings total — full report in .hyperframes/artifacts/checks/\n", w)
 	}
 	if e := report.errors(); e > 0 {
 		return fmt.Errorf("hyperframes check: %d error-severity findings — see .hyperframes/artifacts/checks/ report", e)
 	}
 	return nil
+}
+
+// topFindings returns up to n warning/error findings across all sections,
+// so job logs show what the gate actually saw instead of bare counts.
+func (r *checkReport) topFindings(n int) []checkFinding {
+	var out []checkFinding
+	for _, s := range []*checkSection{&r.Lint, &r.Runtime, &r.Layout, &r.Motion, &r.Contrast, &r.Craft, &r.Audio} {
+		for _, f := range s.Findings {
+			if f.Severity == "warning" || f.Severity == "error" {
+				out = append(out, f)
+				if len(out) >= n {
+					return out
+				}
+			}
+		}
+	}
+	return out
 }

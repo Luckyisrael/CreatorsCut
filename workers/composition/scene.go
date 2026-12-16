@@ -186,7 +186,10 @@ func isTyped(s ir.Scene) bool {
 
 func entranceSelectors(s ir.Scene) []string {
 	title, items := cardParts(s)
-	switch ir.CanonicalComponent(s.Component) {
+	// Key on the resolved template, not the component name — aliases
+	// (end_card→title_card) and fallbacks (unknown→text_card) must select
+	// the ids the template actually renders.
+	switch cardTemplateName(ir.CanonicalComponent(s.Component)) {
 	case "list_card":
 		var sels []string
 		if title != "" {

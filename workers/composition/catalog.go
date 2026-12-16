@@ -57,18 +57,26 @@ var cardTemplates = func() map[string]*template.Template {
 	return m
 }()
 
+// cardTemplateName resolves a canonical component to its template file
+// stem. end_card shares title_card's template; anything without a file
+// falls back to text_card. entranceSelectors MUST key on the same
+// resolution — selectors that don't match rendered ids silently kill
+// entrances (this exact bug shipped once).
+func cardTemplateName(component string) string {
+	if component == "end_card" {
+		return "title_card"
+	}
+	if _, ok := cardTemplates[component]; ok {
+		return component
+	}
+	return "text_card"
+}
+
 // cardBody renders the scene's component template. durW/durH are canvas px.
 func cardBody(s ir.Scene, durW, durH int) string {
 	title, items := cardParts(s)
 	component := ir.CanonicalComponent(s.Component)
-	lookup := component
-	if lookup == "end_card" {
-		lookup = "title_card"
-	}
-	tpl, ok := cardTemplates[lookup]
-	if !ok {
-		tpl = cardTemplates["text_card"]
-	}
+	tpl := cardTemplates[cardTemplateName(component)]
 	if tpl == nil {
 		return fmt.Sprintf(`<div class="card-wrap"><div class="card-title">%s</div></div>`, title)
 	}
