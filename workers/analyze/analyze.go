@@ -67,6 +67,7 @@ func (s *Stage) Run(ctx context.Context, src string) (*facts.Facts, error) {
 	if err := s.analyzeScenes(ctx, src, f); err != nil {
 		return nil, err
 	}
+	s.measureHF(ctx, src, f)
 
 	// Keep transcript/voice/face empty until model sidecars land —
 	// Validate tolerates empty slices.

@@ -38,6 +38,7 @@ func main() {
 		planMode = flag.String("planmode", "scenes", "planner output: scenes|segments (scenes needs LLM; baseline stays segments)")
 		factsIn  = flag.String("facts", "", "existing facts.json — skip ingest+analyze (assumes -in is final media)")
 		planOnly = flag.Bool("planonly", false, "stop after plan.json — skip render+QA")
+		variants = flag.String("variants", "", "comma-separated grade intents — render a style-compare sheet to <out>/compare.png instead of videos")
 		planIn   = flag.String("plan", "", "existing plan.json — skip plan stage")
 		timeout  = flag.Duration("timeout", 2*time.Hour, "overall pipeline timeout")
 	)
@@ -117,8 +118,9 @@ func main() {
 		pp := plan.Params{
 			SrcKey: io.Mezzanine, Aspect: *aspect,
 			CaptionSt: *capStyle, CaptionOn: *captions,
-			Scenes:         *planMode == "scenes",
-			AssetsManifest: plan.AssetManifest(os.Getenv("MUSIC_DIR"), os.Getenv("SFX_DIR")),
+			Scenes:           *planMode == "scenes",
+			AssetsManifest:   plan.AssetManifest(os.Getenv("MUSIC_DIR"), os.Getenv("SFX_DIR")),
+			RegistryManifest: composition.RegistryCatalogText(),
 		}
 		if *aspects != "" {
 			pp.Aspects = strings.Split(*aspects, ",")
@@ -136,6 +138,28 @@ func main() {
 
 	if *planOnly {
 		fmt.Println("pipeline complete (plan only)")
+		return
+	}
+
+	// 3b. VARIANTS — style-compare sheet instead of renders
+	if *variants != "" {
+		if len(p.Scenes) == 0 {
+			fatal(fmt.Errorf("-variants needs a scenes plan (composition renderer)"))
+		}
+		grades := strings.Split(*variants, ",")
+		opts := composition.RenderOpts{
+			WorkDir:  filepath.Join(*work, "hf-cmp"),
+			HFQuality: "draft",
+			Timeout:  3 * time.Hour,
+			MusicDir: os.Getenv("MUSIC_DIR"),
+			SfxDir:   os.Getenv("SFX_DIR"),
+		}
+		sheet := filepath.Join(out, "compare.png")
+		if _, err := composition.CompareVariants(ctx, io.Mezzanine, p, p.Meta.Outputs[0],
+			opts.WorkDir, grades, 0, sheet, opts); err != nil {
+			fatal(fmt.Errorf("compare: %w", err))
+		}
+		fmt.Printf("      compare sheet: %s\n", sheet)
 		return
 	}
 

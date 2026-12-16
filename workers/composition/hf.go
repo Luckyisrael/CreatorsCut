@@ -58,9 +58,12 @@ func RunHyperFrames(ctx context.Context, projectDir, outPath string, opts Render
 	}
 	args := []string{"--yes", "hyperframes@" + media.HFVersion, "render",
 		"--quality", hfQuality(opts.HFQuality), "-o", outPath}
-	if w := os.Getenv("HYPERFRAMES_WORKERS"); w != "" {
-		args = append(args, "--workers", w)
+	// benchmark on i5-8350U: 4 workers ~15% faster than the 2-worker default.
+	w := os.Getenv("HYPERFRAMES_WORKERS")
+	if w == "" {
+		w = "4"
 	}
+	args = append(args, "--workers", w)
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = projectDir
 	cmd.Env = hfEnv(opts)

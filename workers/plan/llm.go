@@ -164,9 +164,11 @@ func buildScenePrompt(factsJSON []byte, p Params, doctrine string) string {
 	b.WriteString(`You are the director-planner for CreatorsCut. Output ONLY a JSON Edit Plan — no prose, no markdown fences.
 
 Schema:
-{"meta":{"type":"talking_head_reel","version":2,"outputs":[{"aspect":"9:16","width":1080,"height":1920}]},
+{"meta":{"type":"talking_head_reel","version":2,"grade":"GRADE_INTENT","outputs":[{"aspect":"9:16","width":1080,"height":1920}]},
  "scenes":[SCENES],
  "audio":{"voice_cleanup":true}}
+
+meta.grade (optional): a color-grade intent applied to all footage — e.g. "warm cinematic", "moody teal", "bright natural", "film fade". Pick one that fits the content's mood; omit for no grade.
 
 Scene kinds (scenes play IN ORDER on the output timeline):
 - footage: {"kind":"footage","src":"SRC","in":0.0,"out":1.0,"speed":1.0,"layout":"full","audio":"voice_full","transition":"cut","reason":"why"}
@@ -188,10 +190,14 @@ Directing rules:
 - Cards must ADD information (a list, a quote, a framework, a stat) — never just repeat what the speaker said. Lift card text from transcript.chunks: real claims become list_card items, striking lines become quote_card, the thesis becomes text_card.
 - Sample the ENTIRE source timeline — transcript.chunks are time-anchored source seconds; pick the strongest moments spread across the whole video.
 - Drop retakes (facts.takes) and dead air (facts.silences) inside footage ranges; keep speech continuous — narration never stops for a card.
+- facts.shots/cuts are frame-accurate shot boundaries — prefer cutting footage scenes on them over mid-shot.
+- facts.onsets are audio transient peaks — strong landing points for audio.sfx events.
+- facts.look describes the footage's grade (luma/contrast/warmth); set meta.grade to complement it, not fight it.
 - Use pip/split/panel layouts or composite scenes when a graphic moment still needs the face visible.
 - Keep card text short — it renders large, 1–6 words per line ideal.
 `)
 	b.WriteString(p.AssetsManifest)
+	b.WriteString(p.RegistryManifest)
 	b.WriteString(`
 Requested outputs: `)
 	b.WriteString(strings.Join(requestedAspects(p), ", "))

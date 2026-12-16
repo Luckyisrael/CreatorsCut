@@ -64,7 +64,11 @@ func Storyboard(ctx context.Context, src string, p *ir.Plan, out ir.Output, work
 		return nil, fmt.Errorf("composition: plan has no scenes")
 	}
 	projDir := filepath.Join(workDir, "hf-story-"+strings.ReplaceAll(out.Aspect, ":", "x"))
-	proj, err := BuildProject(projDir, p, src, out)
+	grade := ""
+	if g, err := media.ResolveGrade(ctx, projDir, p.Meta.Grade); err == nil {
+		grade = g
+	}
+	proj, err := BuildProject(projDir, p, src, out, grade)
 	if err != nil {
 		return nil, err
 	}

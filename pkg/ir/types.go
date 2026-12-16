@@ -13,11 +13,15 @@ type Plan struct {
 }
 
 type Meta struct {
-	Type     string   `json:"type"`
-	BrandKit string   `json:"brand_kit,omitempty"`
-	Title    string   `json:"title,omitempty"`
-	Version  int      `json:"version"`
-	Outputs  []Output `json:"outputs"`
+	Type     string `json:"type"`
+	BrandKit string `json:"brand_kit,omitempty"`
+	Title    string `json:"title,omitempty"`
+	// Grade is an optional color-grade intent for footage ("warm cinematic",
+	// "teal-orange-blockbuster", …) resolved via media-use into a
+	// data-color-grading payload. Empty = no grade.
+	Grade   string   `json:"grade,omitempty"`
+	Version int      `json:"version"`
+	Outputs []Output `json:"outputs"`
 }
 
 type Output struct {

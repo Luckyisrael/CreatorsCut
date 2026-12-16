@@ -216,7 +216,8 @@ func (m *Manager) Run(ctx context.Context, j *Job) {
 	m.setStatus(j, StatusAnalyzing, "plan")
 	pp := plan.Params{SrcKey: io.Mezzanine, Aspect: m.Aspect,
 		CaptionSt: m.CapStyle, CaptionOn: true, Scenes: true,
-		AssetsManifest: plan.AssetManifest(os.Getenv("MUSIC_DIR"), os.Getenv("SFX_DIR"))}
+		AssetsManifest:   plan.AssetManifest(os.Getenv("MUSIC_DIR"), os.Getenv("SFX_DIR")),
+		RegistryManifest: composition.RegistryCatalogText()}
 	var p *ir.Plan
 	if cfg := plan.FromEnv(); cfg != nil {
 		if lp, err := cfg.Generate(ctx, f, pp, plan.DoctrineFromEnv()); err == nil {

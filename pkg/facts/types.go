@@ -11,8 +11,15 @@ type Facts struct {
 	Takes      []Take     `json:"takes"`
 	Face       FaceTrack  `json:"face"`
 	Scenes     []SceneSeg `json:"scenes"`
-	Audio      AudioFacts `json:"audio"`
-	SafeZones  *SafeZones `json:"safe_zones,omitempty"`
+	// HF measure augmentations (best-effort; absent when the CLI/env is
+	// unavailable): frame-accurate shot list, cut strengths, look metrics,
+	// and audio onset times for SFX placement.
+	Shots     []ShotSeg  `json:"shots,omitempty"`
+	Cuts      []CutPoint `json:"cuts,omitempty"`
+	Look      *LookStats `json:"look,omitempty"`
+	Onsets    []float64  `json:"onsets,omitempty"`
+	Audio     AudioFacts `json:"audio"`
+	SafeZones *SafeZones `json:"safe_zones,omitempty"`
 }
 
 type Meta struct {
@@ -83,4 +90,28 @@ type AudioFacts struct {
 	MeanVolume  float64   `json:"mean_volume_db"`
 	Envelope    []float64 `json:"envelope"` // RMS windows for energy curve
 	MusicDetect bool      `json:"music_detect"`
+}
+
+// ShotSeg is one camera-shot interval from `hyperframes measure cuts` —
+// frame-accurate boundaries including jump cuts/punch-ins. Continues is
+// the index of an earlier shot this one resumes (same camera setup).
+type ShotSeg struct {
+	Interval
+	Continues int `json:"continues,omitempty"`
+}
+
+// CutPoint is a detected hard cut with its frame-diff strength.
+type CutPoint struct {
+	T      float64 `json:"t"`
+	Change float64 `json:"change"`
+}
+
+// LookStats are frame-look metrics from `hyperframes measure look` —
+// drives grade selection and "flat/dull footage" detection.
+type LookStats struct {
+	Luma       float64 `json:"luma"`
+	Contrast   float64 `json:"contrast"`
+	Saturation float64 `json:"saturation"`
+	BwShare    float64 `json:"bw_share"`
+	Warmth     float64 `json:"warmth"`
 }
