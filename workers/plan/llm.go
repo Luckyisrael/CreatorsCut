@@ -32,7 +32,7 @@ type llmProfile struct {
 }
 
 var llmProfiles = map[string]llmProfile{
-	"openrouter": {baseURL: "https://openrouter.ai/api", keyEnv: "OPENROUTER_API_KEY", model: "meta/muse-ember-1.1:free"},
+	"openrouter": {baseURL: "https://openrouter.ai/api", keyEnv: "OPENROUTER_API_KEY", model: "meta/muse-ember-1.1"},
 	"groq":       {baseURL: "https://api.groq.com/openai", keyEnv: "GROQ_API_KEY", model: "openai/gpt-oss-120b"},
 }
 
