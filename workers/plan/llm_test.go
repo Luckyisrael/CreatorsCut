@@ -126,4 +126,14 @@ func TestScenePromptRequiresPhraseListItems(t *testing.T) {
 	if !strings.Contains(prompt, "complete phrases") {
 		t.Fatal("scene prompt missing phrase-items rule")
 	}
+	if !strings.Contains(prompt, "Never invent facts") {
+		t.Fatal("scene prompt missing anti-fabrication rule")
+	}
+	pp := testParams()
+	pp.Promo = true
+	pp.Script = "test script"
+	promo := buildPromoPrompt([]byte("{}"), pp, "")
+	if !strings.Contains(promo, "Never invent facts") {
+		t.Fatal("promo prompt missing anti-fabrication rule")
+	}
 }
