@@ -12,8 +12,8 @@ import (
 // sceneFile renders one ir.Scene as a HyperFrames sub-composition document.
 // id is the shared host/scene/timeline key (scene-NN); durW/durH are the
 // output canvas pixels.
-func sceneFile(s ir.Scene, id string, durW, durH int) string {
-	body := sceneBody(s, durW, durH)
+func sceneFile(s ir.Scene, id string, durW, durH int, grade string) string {
+	body := sceneBody(s, durW, durH, grade)
 	return fmt.Sprintf(`<!doctype html>
 <html lang="en">
 <head>
@@ -71,13 +71,14 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden}
 `
 
 // sceneBody emits the inner HTML for a scene. durW is canvas width used to
-// scale type sizes.
-func sceneBody(s ir.Scene, durW, durH int) string {
+// scale type sizes. grade is a raw data-color-grading JSON payload ("")
+// applied to footage elements.
+func sceneBody(s ir.Scene, durW, durH int, grade string) string {
 	switch s.Kind {
 	case ir.SceneFootage:
-		return footageBody(s, durW, durH)
+		return footageBody(s, durW, durH, grade)
 	case ir.SceneComposite:
-		return compositeBody(s, durW, durH)
+		return compositeBody(s, durW, durH, grade)
 	default:
 		return cardBody(s, durW, durH)
 	}
@@ -85,14 +86,14 @@ func sceneBody(s ir.Scene, durW, durH int) string {
 
 // footageBody renders a <video> clip trimmed via data-media-start and
 // retimed via data-playback-rate. Layout picks the frame treatment.
-func footageBody(s ir.Scene, durW, durH int) string {
+func footageBody(s ir.Scene, durW, durH int, grade string) string {
 	d := sceneDur(s)
 	layout := s.Layout
 	if layout == "" {
 		layout = ir.LayoutFull
 	}
-	vid := fmt.Sprintf(`<video id="footage" class="clip" src="assets/footage.mp4" data-start="0" data-duration="%s" data-media-start="%s" data-playback-rate="%s" muted playsinline></video>`,
-		fnum(d), fnum(s.In), fnum(speedOf(s)))
+	vid := fmt.Sprintf(`<video id="footage" class="clip" src="assets/footage.mp4" data-start="0" data-duration="%s" data-media-start="%s" data-playback-rate="%s"%s muted playsinline></video>`,
+		fnum(d), fnum(s.In), fnum(speedOf(s)), gradeAttr(grade))
 	switch layout {
 	case ir.LayoutPiP:
 		return fmt.Sprintf(`<div class="pip-frame">%s</div>`, vid)
@@ -107,10 +108,10 @@ func footageBody(s ir.Scene, durW, durH int) string {
 }
 
 // compositeBody is footage with a designed text band — the MVP composite.
-func compositeBody(s ir.Scene, durW, durH int) string {
+func compositeBody(s ir.Scene, durW, durH int, grade string) string {
 	d := sceneDur(s)
-	vid := fmt.Sprintf(`<video id="footage" class="clip" src="assets/footage.mp4" data-start="0" data-duration="%s" data-media-start="%s" data-playback-rate="%s" muted playsinline style="object-fit:cover"></video>`,
-		fnum(d), fnum(s.In), fnum(speedOf(s)))
+	vid := fmt.Sprintf(`<video id="footage" class="clip" src="assets/footage.mp4" data-start="0" data-duration="%s" data-media-start="%s" data-playback-rate="%s"%s muted playsinline style="object-fit:cover"></video>`,
+		fnum(d), fnum(s.In), fnum(speedOf(s)), gradeAttr(grade))
 	text := s.Text
 	if text == "" && len(s.Items) > 0 {
 		text = strings.Join(s.Items, "  •  ")
@@ -120,6 +121,16 @@ func compositeBody(s ir.Scene, durW, durH int) string {
 	}
 	return vid + fmt.Sprintf(`<div class="caption-band clip" id="band" data-start="0.2" data-duration="%s"><div class="card-title" id="band-text">%s</div></div>`,
 		fnum(d-0.4), html.EscapeString(text))
+}
+
+// gradeAttr renders the data-color-grading attribute for a resolved grade
+// payload, or "" when ungraded. Single-quoted so the JSON's double quotes
+// stay literal; embedded single quotes are escaped for HTML.
+func gradeAttr(grade string) string {
+	if grade == "" {
+		return ""
+	}
+	return ` data-color-grading='` + strings.ReplaceAll(grade, "'", "&#39;") + `'`
 }
 
 // sceneJS builds the GSAP timeline. Kinetic but restrained: content arrives,

@@ -34,8 +34,17 @@ func Render(ctx context.Context, src string, p *ir.Plan, out ir.Output, dst, wor
 	}
 
 	projDir := filepath.Join(workDir, "hf-"+strings.ReplaceAll(out.Aspect, ":", "x"))
-	proj, err := BuildProject(projDir, &plan, src, out)
+	grade := ""
+	if g, err := media.ResolveGrade(ctx, projDir, plan.Meta.Grade); err == nil {
+		grade = g
+	} else if plan.Meta.Grade != "" {
+		fmt.Fprintf(os.Stderr, "[composition] grade %q unresolved, rendering ungraded: %v\n", plan.Meta.Grade, err)
+	}
+	proj, err := BuildProject(projDir, &plan, src, out, grade)
 	if err != nil {
+		return err
+	}
+	if err := gateCheck(ctx, projDir, opts); err != nil {
 		return err
 	}
 	raw := filepath.Join(projDir, "rendered.mp4")

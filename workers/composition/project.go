@@ -1,6 +1,7 @@
 package composition
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -25,8 +26,10 @@ type Project struct {
 }
 
 // BuildProject writes a complete HyperFrames project for p's scenes into
-// dir and links src as the footage asset. Returns the project descriptor.
-func BuildProject(dir string, p *ir.Plan, src string, out ir.Output) (*Project, error) {
+// dir and links src as the footage asset. grade is a raw
+// data-color-grading JSON payload applied to footage <video> elements
+// ("" = ungraded). Returns the project descriptor.
+func BuildProject(dir string, p *ir.Plan, src string, out ir.Output, grade string) (*Project, error) {
 	if len(p.Scenes) == 0 {
 		return nil, fmt.Errorf("composition: plan has no scenes")
 	}
@@ -51,11 +54,39 @@ func BuildProject(dir string, p *ir.Plan, src string, out ir.Output) (*Project, 
 	proj := &Project{Dir: dir, Width: out.Width, Height: out.Height, Scenes: p.Scenes}
 	var hosts strings.Builder
 	start := 0.0
+	regWritten := map[string]bool{}
 	for i, s := range p.Scenes {
-		d := s.Duration()
 		id := fmt.Sprintf("scene-%02d", i)
+		// Registry components are complete sub-compositions with their own
+		// fixed duration — the scene slot becomes the component's duration
+		// (normalized back into the plan so review/QA stay consistent).
+		if s.Kind == ir.SceneCard {
+			if rc := lookupRegistry(s.Component); rc != nil {
+				p.Scenes[i].Dur = rc.Dur
+				if !regWritten[rc.Name] {
+					if err := writeFile(filepath.Join(dir, "compositions", "reg-"+rc.Name+".html"), rc.HTML); err != nil {
+						return nil, err
+					}
+					regWritten[rc.Name] = true
+				}
+				vars := ""
+				if len(s.Params) > 0 {
+					if b, err := json.Marshal(s.Params); err == nil {
+						vars = fmt.Sprintf(` data-variable-values='%s'`, string(b))
+					}
+				}
+				hosts.WriteString(fmt.Sprintf(
+					`<div id="%s" class="clip" data-composition-id="%s" data-composition-src="compositions/reg-%s.html" data-start="%s" data-duration="%s" data-track-index="0" data-track-kind="graphics"%s></div>`+"\n",
+					id, id, rc.Name, fnum(start), fnum(rc.Dur), vars))
+				proj.SceneDur = append(proj.SceneDur, rc.Dur)
+				proj.SceneKind = append(proj.SceneKind, s.Kind)
+				start += rc.Dur
+				continue
+			}
+		}
+		d := s.Duration()
 		if err := writeFile(filepath.Join(dir, "compositions", id+".html"),
-			sceneFile(s, id, out.Width, out.Height)); err != nil {
+			sceneFile(s, id, out.Width, out.Height, grade)); err != nil {
 			return nil, err
 		}
 		hosts.WriteString(fmt.Sprintf(

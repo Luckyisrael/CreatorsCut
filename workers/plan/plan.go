@@ -24,6 +24,10 @@ type Params struct {
 	// AssetsManifest is pre-rendered audio-asset text (AssetManifest) injected
 	// into the scene prompt so the planner picks real music/SFX names.
 	AssetsManifest string
+	// RegistryManifest lists vendored HyperFrames registry components
+	// (composition.RegistryCatalogText) so the planner can pick production
+	// scenes and fill their variable params.
+	RegistryManifest string
 }
 
 var outputDims = map[string][2]int{

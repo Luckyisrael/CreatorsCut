@@ -45,7 +45,11 @@ var cardTemplates = func() map[string]*template.Template {
 	}
 	for _, e := range entries {
 		name := strings.TrimSuffix(e.Name(), ".html")
-		tpl, err := template.New(name).Funcs(cardFuncs).ParseFS(catalogFS, "catalog/"+e.Name())
+		src, err := catalogFS.ReadFile("catalog/" + e.Name())
+		if err != nil {
+			continue
+		}
+		tpl, err := template.New(name).Funcs(cardFuncs).Parse(string(src))
 		if err == nil {
 			m[name] = tpl
 		}
@@ -57,7 +61,11 @@ var cardTemplates = func() map[string]*template.Template {
 func cardBody(s ir.Scene, durW, durH int) string {
 	title, items := cardParts(s)
 	component := ir.CanonicalComponent(s.Component)
-	tpl, ok := cardTemplates[component]
+	lookup := component
+	if lookup == "end_card" {
+		lookup = "title_card"
+	}
+	tpl, ok := cardTemplates[lookup]
 	if !ok {
 		tpl = cardTemplates["text_card"]
 	}

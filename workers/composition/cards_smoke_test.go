@@ -31,7 +31,7 @@ func TestCardCatalogSmoke(t *testing.T) {
 	if err := p.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	proj, err := BuildProject(filepath.Join(dir, "proj"), &p, "", ir.Output{Aspect: "9:16", Width: 1080, Height: 1920})
+	proj, err := BuildProject(filepath.Join(dir, "proj"), &p, "", ir.Output{Aspect: "9:16", Width: 1080, Height: 1920}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
