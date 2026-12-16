@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"creatorscut/pkg/facts"
@@ -118,4 +119,11 @@ func TestBaselineStillWorks(t *testing.T) {
 		t.Fatal("baseline type wrong")
 	}
 	_ = ir.Plan{} // keep ir import if unused elsewhere
+}
+
+func TestScenePromptRequiresPhraseListItems(t *testing.T) {
+	prompt := buildScenePrompt([]byte("{}"), testParams(), "")
+	if !strings.Contains(prompt, "complete phrases") {
+		t.Fatal("scene prompt missing phrase-items rule")
+	}
 }

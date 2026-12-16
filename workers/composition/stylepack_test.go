@@ -72,6 +72,18 @@ func TestBuildProjectMissingFootageErrors(t *testing.T) {
 	}
 }
 
+// List items are phrases: the flex column must not shrink-wrap them
+// mid-phrase (frame inspection on FreshTest showed "Define / objective"
+// wrapping inside its own item).
+func TestListItemsDoNotWrap(t *testing.T) {
+	s := ir.Scene{Kind: ir.SceneCard, Component: "list_card", Text: "KEY STEPS",
+		Items: []string{"Define objective", "Set budget"}, Dur: 2}
+	out := sceneFile(s, "scene-00", 1080, 1920, "", DefaultBrandKit)
+	if !strings.Contains(out, "white-space:nowrap") {
+		t.Fatalf("list items missing nowrap:\n%s", out[:min(len(out), 800)])
+	}
+}
+
 // Full-layout footage must crop-cover the frame: without the .footage
 // object-fit rule the video pillarboxes with black bars (caught by
 // frame inspection on a real render, not by any test).
@@ -80,6 +92,11 @@ func TestFootageVideoCoversFrame(t *testing.T) {
 	out := sceneFile(s, "scene-00", 1080, 1920, "", DefaultBrandKit)
 	if !strings.Contains(out, `class="clip footage"`) {
 		t.Fatalf("footage video missing cover class:\n%s", out[:min(len(out), 800)])
+	}
+	comp := ir.Scene{Kind: ir.SceneComposite, Src: "assets/footage.mp4", In: 0, Out: 5, Text: "band"}
+	out = sceneFile(comp, "scene-00", 1080, 1920, "", DefaultBrandKit)
+	if !strings.Contains(out, `class="clip footage"`) {
+		t.Fatalf("composite video missing cover class:\n%s", out[:min(len(out), 800)])
 	}
 }
 
