@@ -85,7 +85,7 @@ func TestScenePlans(t *testing.T) {
 	p.Scenes = []Scene{
 		{Kind: SceneFootage, Src: "m.mp4", In: 0, Out: 4, Speed: 1, Layout: LayoutPiP},
 		{Kind: SceneCard, Component: "typed_sentence", Text: "PRICE MATTERS", Dur: 3},
-		{Kind: SceneComposite, Component: "checklist", Items: []string{"a", "b"}, Dur: 2.5, Audio: AudioVoicePiP},
+		{Kind: SceneComposite, Component: "checklist", Src: "m.mp4", In: 4, Out: 6, Items: []string{"a", "b"}, Dur: 2.5, Audio: AudioVoicePiP},
 	}
 	if err := p.Validate(); err != nil {
 		t.Fatalf("valid scene plan rejected: %v", err)

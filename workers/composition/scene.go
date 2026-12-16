@@ -219,9 +219,17 @@ func entranceSelectors(s ir.Scene) []string {
 		}
 		return sels
 	case "quote_card", "quote":
-		return []string{"#qc-quote", "#qc-attr"}
+		sels := []string{"#qc-quote"}
+		if len(s.Items) > 0 {
+			sels = append(sels, "#qc-attr")
+		}
+		return sels
 	case "title_card", "end_card":
-		return []string{"#tc-label", "#tc-title", "#tc-sub"}
+		sels := []string{"#tc-label", "#tc-title"}
+		if len(s.Items) > 0 {
+			sels = append(sels, "#tc-sub")
+		}
+		return sels
 	default:
 		sels := []string{"#cb-bar", "#cb-title"}
 		for i := range s.Items {

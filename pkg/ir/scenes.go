@@ -69,12 +69,22 @@ func (s *Scene) validate(i int) error {
 		if s.Layout != "" && !footageLayouts[s.Layout] {
 			return fmt.Errorf("scenes[%d]: unknown layout %q", i, s.Layout)
 		}
-	case SceneCard, SceneComposite:
+	case SceneCard:
 		if s.Component == "" {
 			return fmt.Errorf("scenes[%d]: %s requires component", i, s.Kind)
 		}
 		if s.Dur <= 0 {
 			return fmt.Errorf("scenes[%d]: %s requires dur > 0", i, s.Kind)
+		}
+	case SceneComposite:
+		if s.Component == "" {
+			return fmt.Errorf("scenes[%d]: %s requires component", i, s.Kind)
+		}
+		if s.Dur <= 0 {
+			return fmt.Errorf("scenes[%d]: %s requires dur > 0", i, s.Kind)
+		}
+		if s.In < 0 || s.Out <= s.In {
+			return fmt.Errorf("scenes[%d]: composite requires valid footage range in=%v out=%v", i, s.In, s.Out)
 		}
 	}
 	return nil

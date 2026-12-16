@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"creatorscut/internal/notify"
@@ -15,6 +16,7 @@ import (
 	"creatorscut/pkg/facts"
 	"creatorscut/pkg/ir"
 	"creatorscut/workers/analyze"
+	"creatorscut/workers/composition"
 	"creatorscut/workers/ingest"
 	"creatorscut/workers/plan"
 	"creatorscut/workers/render"
@@ -213,7 +215,7 @@ func (m *Manager) Run(ctx context.Context, j *Job) {
 
 	m.setStatus(j, StatusAnalyzing, "plan")
 	pp := plan.Params{SrcKey: io.Mezzanine, Aspect: m.Aspect,
-		CaptionSt: m.CapStyle, CaptionOn: true}
+		CaptionSt: m.CapStyle, CaptionOn: true, Scenes: true}
 	var p *ir.Plan
 	if cfg := plan.FromEnv(); cfg != nil {
 		if lp, err := cfg.Generate(ctx, f, pp, plan.DoctrineFromEnv()); err == nil {
@@ -255,19 +257,43 @@ func (m *Manager) runRender(ctx context.Context, j *Job) {
 		m.fail(j, err)
 		return
 	}
-	rn := &render.Stage{WorkDir: filepath.Join(j.WorkDir, "render"),
-		Quality: m.quality(), MusicDir: os.Getenv("MUSIC_DIR")}
 	var rendered []string
-	if len(p.Meta.Outputs) > 1 {
-		rendered, err = rn.RunAll(ctx, mezz, &p, &f, j.OutDir)
+	if len(p.Scenes) > 0 {
+		// Scene plans render through the composition path (HyperFrames).
+		hq := "draft"
+		if m.quality() == render.Master {
+			hq = "delivery"
+		}
+		opts := composition.RenderOpts{
+			WorkDir:   filepath.Join(j.WorkDir, "hf"),
+			HFQuality: hq,
+			Timeout:   3 * time.Hour,
+		}
+		for _, o := range p.Meta.Outputs {
+			dst := filepath.Join(j.OutDir, "render-"+strings.ReplaceAll(o.Aspect, ":", "x")+".mp4")
+			if len(p.Meta.Outputs) == 1 {
+				dst = filepath.Join(j.OutDir, "preview.mp4")
+			}
+			if err := composition.Render(ctx, mezz, &p, o, dst, opts.WorkDir, opts); err != nil {
+				m.fail(j, fmt.Errorf("composition render: %w", err))
+				return
+			}
+			rendered = append(rendered, dst)
+		}
 	} else {
-		mp4 := filepath.Join(j.OutDir, "preview.mp4")
-		err = rn.Run(ctx, mezz, &p, &f, mp4)
-		rendered = []string{mp4}
-	}
-	if err != nil {
-		m.fail(j, fmt.Errorf("render: %w", err))
-		return
+		rn := &render.Stage{WorkDir: filepath.Join(j.WorkDir, "render"),
+			Quality: m.quality(), MusicDir: os.Getenv("MUSIC_DIR")}
+		if len(p.Meta.Outputs) > 1 {
+			rendered, err = rn.RunAll(ctx, mezz, &p, &f, j.OutDir)
+		} else {
+			mp4 := filepath.Join(j.OutDir, "preview.mp4")
+			err = rn.Run(ctx, mezz, &p, &f, mp4)
+			rendered = []string{mp4}
+		}
+		if err != nil {
+			m.fail(j, fmt.Errorf("render: %w", err))
+			return
+		}
 	}
 
 	// QA on every produced output; results persisted as qa.json artifact.
