@@ -521,10 +521,11 @@ func (c *LLMConfig) doChat(ctx context.Context, body []byte) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("plan: read response: %w", err)
 		}
-		// Free-tier TPM is a rolling per-minute window: a 429/413 on the
-		// first attempt often clears after a short wait (the retry in
-		// Generate would otherwise burn the whole window instantly).
-		if (resp.StatusCode == 429 || resp.StatusCode == 413) && attempt == 0 {
+		// Free-tier TPM/OTPM is a rolling per-minute window: back off
+		// 65s and retry (twice — live on New.mp4 a chapter still hit
+		// the cap after one wait when earlier calls filled the window).
+		// Two waits fit inside the 240s call timeout.
+		if (resp.StatusCode == 429 || resp.StatusCode == 413) && attempt < 2 {
 			select {
 			case <-ctx.Done():
 				return "", fmt.Errorf("plan: LLM HTTP %d: %.300s", resp.StatusCode, data)
