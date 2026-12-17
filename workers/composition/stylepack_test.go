@@ -117,3 +117,37 @@ func TestTitleSizeScalesWithCanvas(t *testing.T) {
 		t.Fatalf("text_card title not sized via titleSize:\n%s", out[:min(len(out), 800)])
 	}
 }
+
+// The performing components must emit their animated ids and content
+// hooks — a template that renders without its JS targets is silent slop.
+func TestPerformingComponentsRender(t *testing.T) {
+	cases := []struct {
+		scene ir.Scene
+		want  []string
+	}{
+		{ir.Scene{Kind: ir.SceneCard, Component: "diagram_card", Text: "LISTEN", Items: []string{"quiet room"}, Params: map[string]any{"icon": "waveform"}}, []string{"wbar", "dg-title"}},
+		{ir.Scene{Kind: ir.SceneCard, Component: "diagram_card", Text: "GROW", Params: map[string]any{"icon": "chart"}}, []string{`pathLength="100"`, `id="dg-icon"`}},
+		{ir.Scene{Kind: ir.SceneCard, Component: "chat_card", Text: "FEEDBACK", Items: []string{"u: caption covers my face", "b: Moving it now"}}, []string{"bub-user", "bub-bot", "ch-0"}},
+		{ir.Scene{Kind: ir.SceneCard, Component: "kinetic_slam", Text: "BIG CLAIM HERE"}, []string{`id="ks-0"`, "slam-w"}},
+		{ir.Scene{Kind: ir.SceneCard, Component: "compare_card", Text: "RAW VS CLEAN", Dur: 3, Params: map[string]any{"a_in": 1.0, "b_in": 5.0}}, []string{"cmp-a", "cmp-b", "assets/footage.mp4"}},
+		{ir.Scene{Kind: ir.SceneCard, Component: "mockup_card", Text: "SIGN UP", Items: []string{"Email", "Continue"}, Params: map[string]any{"highlight": 1.0}}, []string{"mock-hl", "mk-row-1"}},
+	}
+	for _, tc := range cases {
+		body := cardBody(tc.scene, 1080, 1920, DefaultBrandKit)
+		for _, want := range tc.want {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s: body missing %q\n%s", tc.scene.Component, want, body[:min(len(body), 400)])
+			}
+		}
+	}
+	// Kinetic JS must slam words with scale+blur tweens.
+	js := sceneJS(ir.Scene{Kind: ir.SceneCard, Component: "kinetic_slam", Text: "BIG CLAIM", Dur: 2})
+	if !strings.Contains(js, "#ks-0") || !strings.Contains(js, "scale:1.45") {
+		t.Fatalf("kinetic JS missing slam tween: %s", js[:min(len(js), 400)])
+	}
+	// Typed words land at length-weighted times, not uniform steps.
+	js = sceneJS(ir.Scene{Kind: ir.SceneCard, Component: "typed_card", Text: "a bb ccc", Dur: 3})
+	if !strings.Contains(js, "#ty-w-2") {
+		t.Fatalf("typed JS missing word tweens: %s", js[:min(len(js), 400)])
+	}
+}

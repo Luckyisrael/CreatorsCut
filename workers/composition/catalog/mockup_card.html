@@ -1,0 +1,1 @@
+<div class="mock-phone">{{if .Title}}<div class="mock-title" id="mk-title">{{.Title}}</div>{{end}}{{range $i, $it := .Items}}<div class="mock-row{{if eq $i $.Highlight}} mock-hl{{end}}" id="mk-row-{{$i}}"><span>{{$it}}</span></div>{{end}}</div>

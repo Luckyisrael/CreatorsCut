@@ -176,24 +176,54 @@ func sceneJS(s ir.Scene) string {
 	enter := minf(0.5, d*0.25)
 	var b strings.Builder
 	b.WriteString(`const tl=gsap.timeline({paused:true});`)
+	if ir.CanonicalComponent(s.Component) == "kinetic_slam" {
+		title, _ := cardParts(s)
+		words := strings.Fields(title)
+		total := 0
+		for _, w := range words {
+			total += len(w) + 1
+		}
+		t := 0.15
+		span := d * 0.55
+		for i, w := range words {
+			b.WriteString(fmt.Sprintf(`tl.fromTo("#ks-%d",{opacity:0,scale:1.45,filter:"blur(10px)"},{opacity:1,scale:1,filter:"blur(0px)",duration:0.22,ease:"power4.out"},%s);`,
+				i, fnum(t)))
+			t += span * float64(len(w)+1) / float64(max(total, 1))
+		}
+		return b.String() + seamFade(s, d)
+	}
 	if isTyped(s) {
-		// Typewriter: each word fades in on its own beat, caret blinks at end.
+		// Typewriter synced to narration pace: words land proportionally
+		// to their length across the first ~62% of the scene, then hold.
 		title, items := cardParts(s)
-		n := len(strings.Fields(title))
-		span := minf(0.09, (d-1.0)/float64(max(n, 1)))
-		for i := 0; i < n; i++ {
-			b.WriteString(fmt.Sprintf(`tl.fromTo("#ty-w-%d",{opacity:0},{opacity:1,duration:0.01},%s);`,
-				i, fnum(0.3+float64(i)*span)))
+		words := strings.Fields(title)
+		total := 0
+		for _, w := range words {
+			total += len(w) + 1
+		}
+		span := d * 0.62
+		t := 0.25
+		for i, w := range words {
+			b.WriteString(fmt.Sprintf(`tl.fromTo("#ty-w-%d",{opacity:0,y:8},{opacity:1,y:0,duration:0.14,ease:"power2.out"},%s);`,
+				i, fnum(t)))
+			t += span * float64(len(w)+1) / float64(max(total, 1))
 		}
 		if len(items) > 0 {
 			b.WriteString(fmt.Sprintf(`tl.fromTo("#ty-sub",{opacity:0,y:14},{opacity:1,y:0,duration:%s,ease:"power3.out"},%s);`,
-				fnum(enter), fnum(0.3+float64(n)*span)))
+				fnum(enter), fnum(t+0.05)))
 		}
-		b.WriteString(`tl.to("#ty-caret",{opacity:0,duration:0.01},` + fnum(d-0.2) + `);`)
+		b.WriteString(`tl.to("#ty-caret",{opacity:0,duration:0.25},` + fnum(minf(t+0.1, d-0.1)) + `);`)
 		return b.String() + seamFade(s, d)
 	}
 	for _, sel := range entranceSelectors(s) {
 		b.WriteString(fmt.Sprintf(`tl.fromTo("%s",{opacity:0,y:26},{opacity:1,y:0,duration:%s,ease:"power3.out"},0.15);`, sel, fnum(enter)))
+	}
+	if ir.CanonicalComponent(s.Component) == "diagram_card" {
+		if paramString(s.Params, "icon", "chart") == "waveform" {
+			b.WriteString(`tl.fromTo("#dg-icon .wbar",{scaleY:0.12},{scaleY:1,duration:0.5,ease:"power3.out",stagger:0.05},0.2);`)
+		} else {
+			b.WriteString(`tl.fromTo("#dg-icon .draw",{strokeDashoffset:100},{strokeDashoffset:0,duration:0.7,ease:"power2.inOut",stagger:0.08},0.2);`)
+		}
 	}
 	return b.String() + seamFade(s, d)
 }
@@ -263,6 +293,39 @@ func entranceSelectors(s ir.Scene) []string {
 		}
 		for i := range items {
 			sels = append(sels, fmt.Sprintf("#pp-pill-%d", i))
+		}
+		return sels
+	case "diagram_card":
+		sels := []string{}
+		if title != "" {
+			sels = append(sels, "#dg-title")
+		}
+		for i := range items {
+			sels = append(sels, fmt.Sprintf("#dg-sub-%d", i))
+		}
+		return sels
+	case "chat_card":
+		sels := []string{}
+		if title != "" {
+			sels = append(sels, "#ch-title")
+		}
+		for i := range items {
+			sels = append(sels, fmt.Sprintf("#ch-%d", i))
+		}
+		return sels
+	case "compare_card":
+		sels := []string{"#cmp-a", "#cmp-b"}
+		if title != "" {
+			sels = append([]string{"#cmp-title"}, sels...)
+		}
+		return sels
+	case "mockup_card":
+		sels := []string{}
+		if title != "" {
+			sels = append(sels, "#mk-title")
+		}
+		for i := range items {
+			sels = append(sels, fmt.Sprintf("#mk-row-%d", i))
 		}
 		return sels
 	default:

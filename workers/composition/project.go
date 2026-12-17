@@ -46,7 +46,8 @@ func BuildProject(dir string, p *ir.Plan, src string, out ir.Output, grade strin
 	// target must be absolute — a relative src would dangle inside assets/.
 	needsFootage := false
 	for _, s := range p.Scenes {
-		if s.Kind == ir.SceneFootage || s.Kind == ir.SceneComposite {
+		if s.Kind == ir.SceneFootage || s.Kind == ir.SceneComposite ||
+			ir.CanonicalComponent(s.Component) == "compare_card" {
 			needsFootage = true
 			break
 		}
