@@ -45,6 +45,7 @@ func main() {
 		promo    = flag.String("promo", "", "promo mode: script text or .txt path (no footage)")
 		voice    = flag.String("voice", "", "promo TTS voice id (env PROMO_VOICE)")
 		assets   = flag.String("assets", "", "promo product/brand assets dir or comma-separated files")
+		brandkit = flag.String("brandkit", "", "override plan meta.brand_kit (style pack id) — re-render same plan in a new look")
 		timeout  = flag.Duration("timeout", 2*time.Hour, "overall pipeline timeout")
 	)
 	flag.Parse()
@@ -162,8 +163,9 @@ func main() {
 			SrcKey: io.Mezzanine, Aspect: *aspect,
 			CaptionSt: *capStyle, CaptionOn: *captions,
 			Scenes:           *planMode == "scenes",
-			AssetsManifest:   plan.AssetManifest(os.Getenv("MUSIC_DIR"), os.Getenv("SFX_DIR")),
-			RegistryManifest: composition.RegistryCatalogText(),
+			AssetsManifest:    plan.AssetManifest(os.Getenv("MUSIC_DIR"), os.Getenv("SFX_DIR")),
+			RegistryManifest:  composition.RegistryCatalogText(),
+			BrandKitManifest:  composition.BrandKitCatalogText(),
 		}
 		if promoMode {
 			pp.Promo = true
@@ -184,6 +186,10 @@ func main() {
 		}
 	}
 	planPath := filepath.Join(out, "plan.json")
+	if *brandkit != "" {
+		p.Meta.BrandKit = *brandkit
+		fmt.Println("      brand kit override:", *brandkit)
+	}
 	writeJSON(planPath, p)
 	fmt.Printf("      plan v%d: %d segments, captions=%v, overlays=%d\n",
 		p.Meta.Version, len(p.FootageSegments()), p.Captions != nil, len(p.Overlays))

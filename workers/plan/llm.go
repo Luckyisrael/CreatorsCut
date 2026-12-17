@@ -166,11 +166,12 @@ func buildScenePrompt(factsJSON []byte, p Params, doctrine string) string {
 	b.WriteString(`You are the director-planner for CreatorsCut. Output ONLY a JSON Edit Plan — no prose, no markdown fences.
 
 Schema:
-{"meta":{"type":"talking_head_reel","version":2,"grade":"GRADE_INTENT","outputs":[{"aspect":"9:16","width":1080,"height":1920}]},
+{"meta":{"type":"talking_head_reel","version":2,"grade":"GRADE_INTENT","brand_kit":"KIT_ID","outputs":[{"aspect":"9:16","width":1080,"height":1920}]},
  "scenes":[SCENES],
  "audio":{"voice_cleanup":true}}
 
 meta.grade (optional): a color-grade intent applied to all footage — e.g. "warm cinematic", "moody teal", "bright natural", "film fade". Pick one that fits the content's mood; omit for no grade.
+meta.brand_kit (optional): a style pack id — sets the palette for every designed scene. Pick one whose ground/ink/accent fit the content's mood (dark+moody for serious, light+warm for friendly); omit for default.
 
 Scene kinds (scenes play IN ORDER on the output timeline):
 - footage: {"kind":"footage","src":"SRC","in":0.0,"out":1.0,"speed":1.0,"layout":"full","audio":"voice_full","transition":"cut","reason":"why"}
@@ -201,6 +202,7 @@ Directing rules:
 `)
 	b.WriteString(p.AssetsManifest)
 	b.WriteString(p.RegistryManifest)
+	b.WriteString(p.BrandKitManifest)
 	b.WriteString(`
 Requested outputs: `)
 	b.WriteString(strings.Join(requestedAspects(p), ", "))
@@ -225,7 +227,7 @@ func buildPromoPrompt(factsJSON []byte, p Params, doctrine string) string {
 	b.WriteString(`You are the ad director for CreatorsCut promo videos. Output ONLY a JSON Edit Plan — no prose, no markdown fences.
 
 Schema:
-{"meta":{"type":"product_promo","version":2,"outputs":[{"aspect":"9:16","width":1080,"height":1920}]},
+{"meta":{"type":"product_promo","version":2,"brand_kit":"KIT_ID","outputs":[{"aspect":"9:16","width":1080,"height":1920}]},
  "scenes":[SCENES],
  "audio":{"voice_cleanup":true}}
 
@@ -248,6 +250,7 @@ Ad structure — this is a commercial, not a reel:
 - CLOSE: end_card or a registry component (social-proof-card, chart-story) with the CTA — price, URL, "link in bio".
 - Total duration MUST roughly equal the voiceover length in facts.meta.duration — scenes play back-to-back and the narration never stops. Slightly under is fine; never over.
 - The script below is what the voiceover SPEAKS — card/image text should complement it, not repeat it verbatim.
+- meta.brand_kit: pick the pack whose palette fits the brand/product; omit for default.
 - Never invent facts: no fabricated numbers, metrics, or claims beyond the script and image list. Registry components require params with real script content — if you cannot fill one, skip it.
 
 The script (voiceover):
@@ -256,6 +259,7 @@ The script (voiceover):
 `)
 	b.WriteString(p.AssetsManifest)
 	b.WriteString(p.ImageManifest)
+	b.WriteString(p.BrandKitManifest)
 	b.WriteString(`
 Requested outputs: `)
 	b.WriteString(strings.Join(requestedAspects(p), ", "))

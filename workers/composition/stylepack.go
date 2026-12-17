@@ -73,6 +73,28 @@ func kitCSS(css string, kit BrandKit) string {
 	).Replace(css)
 }
 
+// BrandKitCatalogText lists the available packs for the planner prompt so
+// the LLM can pick meta.brand_kit by id instead of guessing.
+func BrandKitCatalogText() string {
+	entries, err := os.ReadDir(brandKitsDir())
+	if err != nil {
+		return ""
+	}
+	var lines []string
+	for _, e := range entries {
+		if e.IsDir() || filepath.Ext(e.Name()) != ".json" {
+			continue
+		}
+		id := strings.TrimSuffix(e.Name(), ".json")
+		kit := LoadBrandKit(id, brandKitsDir())
+		lines = append(lines, fmt.Sprintf("- %s (ground %s, ink %s, accent %s)", id, kit.Ground, kit.Ink, kit.Accent))
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	return "\nBrand kits (set meta.brand_kit to one of these ids, or omit for default):\n" + strings.Join(lines, "\n") + "\n"
+}
+
 func brandKitsDir() string {
 	if v := os.Getenv("BRAND_KITS_DIR"); v != "" {
 		return v
