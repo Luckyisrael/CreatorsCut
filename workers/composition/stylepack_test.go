@@ -380,3 +380,24 @@ func TestCompositeCardHasNoRailCaptions(t *testing.T) {
 		t.Fatal("footage scene lost its rail captions")
 	}
 }
+
+// Overlays must not paint over composite card text, and rail captions
+// must yield to hero overlays (HF layout gate failures, live-verified).
+func TestOverlayCaptionCollisionsSuppressed(t *testing.T) {
+	ovs := []overlaySpan{{Start: 0, Dur: 3, Text: "HERO", Kind: ir.OverlayHeroText}}
+	comp := ir.Scene{Kind: ir.SceneComposite, Component: "diagram_card", Src: "x.mp4", In: 0, Out: 6, Dur: 6, Text: "AFRICA"}
+	out := sceneFile(comp, "scene-00", 1080, 1920, "", DefaultBrandKit, nil, nil, ovs)
+	if strings.Contains(out, `id="ol-0"`) {
+		t.Fatalf("overlay rendered over composite card:\n%s", out[:min(len(out), 900)])
+	}
+
+	foot := ir.Scene{Kind: ir.SceneFootage, Src: "x.mp4", In: 0, Out: 10, Dur: 10}
+	inside := []facts.Word{{Text: "hello", Start: 1, End: 2}}
+	if got := sceneCaptions(foot, inside, ovs); len(got) != 0 {
+		t.Fatalf("caption inside hero window kept: %v", got)
+	}
+	outside := []facts.Word{{Text: "later", Start: 7, End: 8}}
+	if got := sceneCaptions(foot, outside, ovs); len(got) == 0 {
+		t.Fatal("caption outside hero window dropped")
+	}
+}
