@@ -41,7 +41,7 @@ type Project struct {
 // ("" = ungraded). assetsDir holds loose files referenced by image scenes
 // (scene.Src is a basename resolved under it, staged to assets/). Returns
 // the project descriptor.
-func BuildProject(dir string, p *ir.Plan, src string, out ir.Output, grade string, assetsDir string, kit BrandKit, words []facts.Word) (*Project, error) {
+func BuildProject(dir string, p *ir.Plan, src string, out ir.Output, grade string, assetsDir string, kit BrandKit, words []facts.Word, faces []facts.FaceSample) (*Project, error) {
 	if len(p.Scenes) == 0 {
 		return nil, fmt.Errorf("composition: plan has no scenes")
 	}
@@ -154,7 +154,7 @@ func BuildProject(dir string, p *ir.Plan, src string, out ir.Output, grade strin
 			}
 		}
 		if err := writeFile(filepath.Join(dir, "compositions", id+".html"),
-			sceneFile(s, id, out.Width, out.Height, grade, kit, words, spans)); err != nil {
+			sceneFile(s, id, out.Width, out.Height, grade, kit, words, faces, spans)); err != nil {
 			return nil, err
 		}
 		hosts.WriteString(fmt.Sprintf(

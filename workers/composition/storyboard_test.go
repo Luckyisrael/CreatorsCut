@@ -36,7 +36,7 @@ func TestStoryboardSmoke(t *testing.T) {
 	dir := t.TempDir()
 	frames, err := Storyboard(context.Background(), src, p,
 		p.Meta.Outputs[0], filepath.Join(dir, "work"), filepath.Join(dir, "story"),
-		RenderOpts{HFQuality: "draft", Timeout: 5 * time.Minute}, nil)
+		RenderOpts{HFQuality: "draft", Timeout: 5 * time.Minute}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

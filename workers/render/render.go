@@ -213,6 +213,7 @@ func buildGraph(p *ir.Plan, out ir.Output, assPath string, hasMusic bool, sfxAts
 			fnum(s.In), fnum(s.Out), fnum(speedOf(s)))
 		achain := fmt.Sprintf("atrim=start=%s:end=%s,asetpts=PTS-STARTPTS%s",
 			fnum(s.In), fnum(s.Out), atempoChain(speedOf(s)))
+		achain += microFade(s)
 		vparts = append(vparts, fmt.Sprintf("[0:v]%s[v%d]", vchain, i))
 		aparts = append(aparts, fmt.Sprintf("[0:a]%s[a%d]", achain, i))
 	}
@@ -303,4 +304,15 @@ func atempoChain(speed float64) string {
 // escapeFilterPath quotes a path for use inside a filtergraph option.
 func escapeFilterPath(p string) string {
 	return strings.ReplaceAll(p, "'", "\\'")
+}
+
+// microFade returns 15ms in/out fades for one audio segment so hard
+// concat cuts never click. Duration-preserving (no acrossfade drift).
+func microFade(s ir.Segment) string {
+	sp := speedOf(s)
+	d := (s.Out - s.In) / sp
+	if d <= 0.1 {
+		return ""
+	}
+	return fmt.Sprintf(",afade=t=in:st=0:d=0.015,afade=t=out:st=%s:d=0.015", fnum(d-0.015))
 }

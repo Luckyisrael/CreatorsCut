@@ -3,6 +3,7 @@ package composition
 import (
 	"fmt"
 	"html"
+	"math"
 	"strconv"
 	"strings"
 
@@ -13,8 +14,8 @@ import (
 // sceneFile renders one ir.Scene as a HyperFrames sub-composition document.
 // id is the shared host/scene/timeline key (scene-NN); durW/durH are the
 // output canvas pixels.
-func sceneFile(s ir.Scene, id string, durW, durH int, grade string, kit BrandKit, words []facts.Word, overlays []overlaySpan) string {
-	body := sceneBody(s, durW, durH, grade, kit, words, overlays)
+func sceneFile(s ir.Scene, id string, durW, durH int, grade string, kit BrandKit, words []facts.Word, faces []facts.FaceSample, overlays []overlaySpan) string {
+	body := sceneBody(s, durW, durH, grade, kit, words, faces, overlays)
 	return fmt.Sprintf(`<!doctype html>
 <html lang="en">
 <head>
@@ -39,7 +40,7 @@ window.__timelines["%s"]=tl;tl.seek(0);
 </template>
 </body>
 </html>`, durW, durH, kit.Ground, durW/10, baseCSSFor(kit), cardCSSFor(kit),
-		id, durW, durH, body, sceneJS(s, overlays, captionSpans(s, words)), id)
+		id, durW, durH, body, sceneJS(s, overlays, captionSpans(s, words), typedWordTimes(s, words)), id)
 }
 
 // Brand token defaults live in stylepack.go (DefaultBrandKit).
@@ -71,8 +72,10 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden}
 .vidwrap{position:absolute;inset:0}
 .kw-label{position:absolute;left:10%;bottom:36%;background:rgba(10,10,10,.62);color:#fff;border-radius:14px;padding:.16em .4em;font-weight:800;font-size:.30em;text-transform:uppercase;letter-spacing:.05em;opacity:0}
 .kw-hero{position:absolute;left:8%;right:8%;top:56%;text-align:center;color:#fff;font-weight:900;font-size:.52em;text-transform:uppercase;letter-spacing:.02em;line-height:1.05;text-shadow:0 4px 24px rgba(0,0,0,.6);opacity:0}
+.kw-hero-pill{background:rgba(10,10,10,.55);border-radius:.3em;padding:.08em .35em;box-decoration-break:clone;-webkit-box-decoration-break:clone}
 .rail-cap{position:absolute;left:8%;right:8%;bottom:34%;text-align:center;opacity:0}
 .rail-cap span{background:rgba(10,10,10,.62);color:#fff;border-radius:999px;padding:.14em .45em;font-weight:700;font-size:.30em;line-height:1.35}
+.composite-overlay{position:absolute;inset:0}
 `
 
 func baseCSSFor(kit BrandKit) string { return kitCSS(baseCSSRaw, kit) }
@@ -80,19 +83,19 @@ func baseCSSFor(kit BrandKit) string { return kitCSS(baseCSSRaw, kit) }
 // sceneBody emits the inner HTML for a scene. durW is canvas width used to
 // scale type sizes. grade is a raw data-color-grading JSON payload ("")
 // applied to footage elements.
-func sceneBody(s ir.Scene, durW, durH int, grade string, kit BrandKit, words []facts.Word, overlays []overlaySpan) string {
+func sceneBody(s ir.Scene, durW, durH int, grade string, kit BrandKit, words []facts.Word, faces []facts.FaceSample, overlays []overlaySpan) string {
 	var body string
 	switch s.Kind {
 	case ir.SceneFootage:
 		body = footageBody(s, durW, durH, grade)
 	case ir.SceneComposite:
-		body = compositeBody(s, durW, durH, grade)
+		body = compositeBody(s, durW, durH, grade, kit)
 	case ir.SceneImage:
 		return imageBody(s, durW, durH)
 	default:
 		return cardBody(s, durW, durH, kit)
 	}
-	return body + overlaysHTML(overlays) + captionsHTML(captionSpans(s, words))
+	return body + overlaysHTML(overlays) + captionsHTML(captionSpans(s, words), railBottomPct(s, faces))
 }
 
 // imageBody renders a still asset full-bleed with an optional caption band.
@@ -141,10 +144,16 @@ func footageBody(s ir.Scene, durW, durH int, grade string) string {
 }
 
 // compositeBody is footage with a designed text band — the MVP composite.
-func compositeBody(s ir.Scene, durW, durH int, grade string) string {
+func compositeBody(s ir.Scene, durW, durH int, grade string, kit BrandKit) string {
 	d := sceneDur(s)
 	vid := fmt.Sprintf(`<video id="footage" class="clip footage" src="assets/footage.mp4" data-start="0" data-duration="%s" data-media-start="%s" data-playback-rate="%s"%s muted playsinline style="object-fit:cover"></video>`,
 		fnum(d), fnum(s.In), fnum(speedOf(s)), gradeAttr(grade))
+	// Full card components (list/quote/kinetic/…) render OVER the
+	// footage as a designed layer — the speaker stays visible behind
+	// the graphic's transparent areas.
+	if comp := ir.CanonicalComponent(s.Component); comp != "" && comp != "caption_band" {
+		return wrapVid(vid, s) + `<div class="composite-overlay">` + cardBody(s, durW, durH, kit) + `</div>`
+	}
 	text := s.Text
 	if text == "" && len(s.Items) > 0 {
 		text = strings.Join(s.Items, "  •  ")
@@ -168,7 +177,7 @@ func gradeAttr(grade string) string {
 
 // sceneJS builds the GSAP timeline. Kinetic but restrained: content arrives,
 // holds, and leaves — motion performs, never breathes.
-func sceneJS(s ir.Scene, overlays []overlaySpan, caps []overlaySpan) string {
+func sceneJS(s ir.Scene, overlays []overlaySpan, caps []overlaySpan, typedTimes []float64) string {
 	d := sceneDur(s)
 	if s.Kind == ir.SceneFootage || s.Kind == ir.SceneComposite {
 		js := `const tl=gsap.timeline({paused:true});`
@@ -214,26 +223,37 @@ func sceneJS(s ir.Scene, overlays []overlaySpan, caps []overlaySpan) string {
 		return b.String() + seamFade(s, d)
 	}
 	if isTyped(s) {
-		// Typewriter synced to narration pace: words land proportionally
-		// to their length across the first ~62% of the scene, then hold.
+		// Typewriter: true word times when the planner supplied a source
+		// range (typedWordTimes), else length-weighted narration pace.
 		title, items := cardParts(s)
 		words := strings.Fields(title)
-		total := 0
-		for _, w := range words {
-			total += len(w) + 1
+		times := typedTimes
+		if len(times) != len(words) {
+			times = nil
+			total := 0
+			for _, w := range words {
+				total += len(w) + 1
+			}
+			span := d * 0.62
+			t := 0.25
+			for _, w := range words {
+				times = append(times, t)
+				t += span * float64(len(w)+1) / float64(max(total, 1))
+			}
 		}
-		span := d * 0.62
-		t := 0.25
-		for i, w := range words {
+		for i := range words {
 			b.WriteString(fmt.Sprintf(`tl.fromTo("#ty-w-%d",{opacity:0,y:8},{opacity:1,y:0,duration:0.14,ease:"power2.out"},%s);`,
-				i, fnum(t)))
-			t += span * float64(len(w)+1) / float64(max(total, 1))
+				i, fnum(times[i])))
+		}
+		last := 0.25
+		if len(times) > 0 {
+			last = times[len(times)-1]
 		}
 		if len(items) > 0 {
 			b.WriteString(fmt.Sprintf(`tl.fromTo("#ty-sub",{opacity:0,y:14},{opacity:1,y:0,duration:%s,ease:"power3.out"},%s);`,
-				fnum(enter), fnum(t+0.05)))
+				fnum(enter), fnum(last+0.15)))
 		}
-		b.WriteString(`tl.to("#ty-caret",{opacity:0,duration:0.25},` + fnum(minf(t+0.1, d-0.1)) + `);`)
+		b.WriteString(`tl.to("#ty-caret",{opacity:0,duration:0.25},` + fnum(minf(last+0.25, d-0.1)) + `);`)
 		return b.String() + seamFade(s, d)
 	}
 	for _, sel := range entranceSelectors(s) {
@@ -434,18 +454,20 @@ func overlaysHTML(overlays []overlaySpan) string {
 	var b strings.Builder
 	for i, ov := range overlays {
 		cls := "kw-label"
+		text := html.EscapeString(ov.Text)
 		if ov.Kind == ir.OverlayHeroText || ov.Kind == ir.OverlayCallout || ov.Kind == ir.OverlayTitleCard {
 			cls = "kw-hero"
+			text = `<span class="kw-hero-pill">` + text + `</span>`
 		}
-		b.WriteString(fmt.Sprintf(`<div class="%s" id="ol-%d">%s</div>`, cls, i, html.EscapeString(ov.Text)))
+		b.WriteString(fmt.Sprintf(`<div class="%s" id="ol-%d">%s</div>`, cls, i, text))
 	}
 	return b.String()
 }
 
-func captionsHTML(caps []overlaySpan) string {
+func captionsHTML(caps []overlaySpan, bottom float64) string {
 	var b strings.Builder
 	for i, cp := range caps {
-		b.WriteString(fmt.Sprintf(`<div class="rail-cap" id="cap-%d"><span>%s</span></div>`, i, html.EscapeString(cp.Text)))
+		b.WriteString(fmt.Sprintf(`<div class="rail-cap" id="cap-%d" style="bottom:%s%%"><span>%s</span></div>`, i, fnum(bottom), html.EscapeString(cp.Text)))
 	}
 	return b.String()
 }
@@ -508,4 +530,78 @@ func captionSpans(s ir.Scene, words []facts.Word) []overlaySpan {
 		out = append(out, overlaySpan{Start: start, Dur: dur, Text: g.text, Kind: "caption"})
 	}
 	return out
+}
+
+// typedWordTimes maps a typed card's words to scene-local reveal times
+// from the transcript when the planner supplied src_in/src_out (the
+// source range where the sentence is spoken). Returns nil when no
+// usable range — the caller falls back to length-weighted timing.
+func typedWordTimes(s ir.Scene, words []facts.Word) []float64 {
+	srcIn := paramFloat(s.Params, "src_in", -1)
+	srcOut := paramFloat(s.Params, "src_out", -1)
+	if srcIn < 0 || srcOut <= srcIn {
+		return nil
+	}
+	d := sceneDur(s)
+	scale := d / (srcOut - srcIn)
+	var hits []facts.Word
+	for _, w := range words {
+		if w.Start >= srcIn && w.End <= srcOut+0.01 {
+			hits = append(hits, w)
+		}
+	}
+	if len(hits) == 0 {
+		return nil
+	}
+	out := make([]float64, len(hits))
+	for i, w := range hits {
+		t := (w.Start - srcIn) * scale
+		if t < 0.05 {
+			t = 0.05
+		}
+		if maxT := d - 0.3; maxT > 0 && t > maxT {
+			t = maxT
+		}
+		out[i] = t
+	}
+	return out
+}
+
+// railBottomPct places rail captions clear of the speaker's face: the
+// default rail (bottom 34%) lifts when the measured face sits low in
+// frame, clamped to the phone-safe band.
+func railBottomPct(s ir.Scene, faces []facts.FaceSample) float64 {
+	const def = 38.0
+	if s.Kind != ir.SceneFootage && s.Kind != ir.SceneComposite {
+		return def
+	}
+	mid := (s.In + s.Out) / 2
+	var best *facts.FaceSample
+	bestD := 1e18
+	for i := range faces {
+		f := &faces[i]
+		if f.Confidence <= 0.5 {
+			continue
+		}
+		if d := math.Abs(f.T - mid); d < bestD {
+			best, bestD = f, d
+		}
+	}
+	if best == nil {
+		return def
+	}
+	faceBottom := best.BBox.Y + best.BBox.H
+	if faceBottom <= 0.55 {
+		return def
+	}
+	// Caption bottom edge sits just below the chin: bottom% =
+	// (1 - faceBottom)*100 - 2, clamped to the phone-safe band.
+	v := (1-faceBottom)*100 - 2
+	if v < 20 {
+		v = 20
+	}
+	if v > 44 {
+		v = 44
+	}
+	return v
 }

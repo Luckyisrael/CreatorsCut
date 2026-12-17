@@ -255,13 +255,20 @@ func PerceivedEditChecks(p *ir.Plan, f *facts.Facts) []CheckResult {
 	if st.music {
 		musicDetail = "music bed set: " + p.Audio.Music
 	}
+	shareMax, stretchMax, staticMax := 0.40, 8.0, 24.0
+	switch dominantSceneType(f) {
+	case "screen_rec":
+		shareMax, stretchMax, staticMax = 0.85, 20.0, 40.0
+	case "mixed":
+		shareMax = 0.60
+	}
 	captionPass := f == nil || len(f.Transcript.Words) == 0 || st.captionCoverage/denom >= 0.5
 	return []CheckResult{
-		{Name: "faceless_share", Pass: st.total == 0 || st.faceless/st.total <= 0.40,
+		{Name: "faceless_share", Pass: st.total == 0 || st.faceless/st.total <= shareMax,
 			Detail: fmt.Sprintf("faceless %.0f%% of %.1fs", 100*st.faceless/denom, st.total)},
-		{Name: "faceless_stretch", Pass: st.longestFaceless <= 8,
+		{Name: "faceless_stretch", Pass: st.longestFaceless <= stretchMax,
 			Detail: fmt.Sprintf("longest faceless %.1fs (max 8s)", st.longestFaceless)},
-		{Name: "static_stretch", Pass: st.longestStatic <= 24,
+		{Name: "static_stretch", Pass: st.longestStatic <= staticMax,
 			Detail: fmt.Sprintf("longest static footage %.1fs (max 24s)", st.longestStatic)},
 		{Name: "designed_share", Pass: st.total < 15 || st.designed/denom >= 0.15,
 			Detail: fmt.Sprintf("designed scenes %.0f%% of runtime", 100*st.designed/denom)},
@@ -304,4 +311,24 @@ func PlanMetrics(p *ir.Plan, f *facts.Facts) map[string]float64 {
 		m["words"] = float64(len(f.Transcript.Words))
 	}
 	return m
+}
+
+// dominantSceneType is the facts scene type covering the most source
+// time. Screen recordings are legitimately faceless for long stretches
+// (the content IS the screen); talking heads are not.
+func dominantSceneType(f *facts.Facts) string {
+	if f == nil || len(f.Scenes) == 0 {
+		return "face_cam"
+	}
+	totals := map[string]float64{}
+	for _, s := range f.Scenes {
+		totals[s.Type] += s.End - s.Start
+	}
+	best, bestD := "face_cam", -1.0
+	for k, v := range totals {
+		if v > bestD {
+			best, bestD = k, v
+		}
+	}
+	return best
 }

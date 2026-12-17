@@ -41,7 +41,7 @@ func Render(ctx context.Context, src string, p *ir.Plan, out ir.Output, dst, wor
 		fmt.Fprintf(os.Stderr, "[composition] grade %q unresolved, rendering ungraded: %v\n", plan.Meta.Grade, err)
 	}
 	kit := LoadBrandKit(plan.Meta.BrandKit, opts.BrandKitsDir)
-	proj, err := BuildProject(projDir, &plan, src, out, grade, opts.AssetsDir, kit, opts.Words)
+	proj, err := BuildProject(projDir, &plan, src, out, grade, opts.AssetsDir, kit, opts.Words, opts.Faces)
 	if err != nil {
 		return err
 	}
@@ -115,8 +115,13 @@ func muxAudio(ctx context.Context, src string, proj *Project, videoPath, dst, mu
 			sc := proj.Scenes[i]
 			// Cards, muted scenes, and sources without audio all get silence.
 			if (kind == ir.SceneFootage || kind == ir.SceneComposite) && hasSrcAudio && sc.Audio != ir.AudioMute {
-				parts = append(parts, fmt.Sprintf("%satrim=start=%s:end=%s,asetpts=PTS-STARTPTS%s,aformat=sample_rates=48000:channel_layouts=stereo[a%d]",
-					splitLabels[si], fnum(sc.In), fnum(sc.Out), atempoChain(sceneSpeed(sc)), i))
+				durOut := (sc.Out - sc.In) / sceneSpeed(sc)
+				fade := ""
+				if durOut > 0.1 {
+					fade = fmt.Sprintf(",afade=t=in:st=0:d=0.015,afade=t=out:st=%s:d=0.015", fnum(durOut-0.015))
+				}
+				parts = append(parts, fmt.Sprintf("%satrim=start=%s:end=%s,asetpts=PTS-STARTPTS%s,aformat=sample_rates=48000:channel_layouts=stereo%s[a%d]",
+					splitLabels[si], fnum(sc.In), fnum(sc.Out), atempoChain(sceneSpeed(sc)), fade, i))
 				si++
 			} else {
 				parts = append(parts, fmt.Sprintf("anullsrc=channel_layout=stereo:sample_rate=48000,atrim=start=0:end=%s,asetpts=PTS-STARTPTS,aformat=sample_rates=48000:channel_layouts=stereo[a%d]",

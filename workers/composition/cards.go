@@ -26,7 +26,7 @@ const cardCSSRaw = `
 .bub-user{align-self:flex-end;background:__ACCENT__;color:#fff}
 .bub-bot{align-self:flex-start;background:#fff;color:#171410}
 .slam-wrap{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:.18em;padding:8%;font-weight:900;text-transform:uppercase;letter-spacing:-.02em;line-height:1.05;text-align:center}
-.slam-w{display:inline-block}
+.slam-w{display:inline-block;background:rgba(10,10,10,.55);border-radius:.3em;padding:.08em .3em;box-decoration-break:clone;-webkit-box-decoration-break:clone}
 .compare-wrap{height:100%;display:flex;flex-direction:column;justify-content:center;padding:6% 18%}
 .cmp-row{display:flex;gap:4%;margin-top:5%}
 .cmp-panel{flex:1;position:relative}
@@ -36,6 +36,7 @@ const cardCSSRaw = `
 .mock-title{font-weight:800;font-size:.34em;text-transform:uppercase;letter-spacing:.06em;text-align:center;margin-bottom:4%}
 .mock-row{padding:3.5% 4%;border-radius:14px;background:#f3efe6;font-size:.30em;font-weight:600}
 .mock-hl{outline:4px solid __ACCENT__;outline-offset:2px}
+.composite-overlay .slam-wrap{justify-content:flex-end;padding-bottom:14%}
 `
 
 func cardCSSFor(kit BrandKit) string { return kitCSS(cardCSSRaw, kit) }
