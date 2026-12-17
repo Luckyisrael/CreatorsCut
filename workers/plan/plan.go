@@ -19,6 +19,7 @@ type Params struct {
 	Aspects    []string // multi-output; overrides Aspect when set
 	CaptionSt  string   // caption style id, e.g. "terminal"
 	CaptionOn  bool
+	TwoPass    bool   // scenes mode: brief pass + per-chapter scene passes
 	MusicTrack string // resolved local music bed id for audio.music ("" = none)
 	MaxSegs    int    // safety cap on output segments
 	Scenes     bool   // ask the LLM for the scenes spine (composition render)

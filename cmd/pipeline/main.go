@@ -166,7 +166,7 @@ func main() {
 		pp := plan.Params{
 			SrcKey: io.Mezzanine, Aspect: *aspect,
 			CaptionSt: *capStyle, CaptionOn: *captions,
-			Scenes:           *planMode == "scenes",
+			Scenes: *planMode == "scenes", TwoPass: *planMode == "scenes",
 			AssetsManifest:   plan.AssetManifest(os.Getenv("MUSIC_DIR"), os.Getenv("SFX_DIR")),
 			MusicTrack:       plan.FirstMusicTrack(os.Getenv("MUSIC_DIR")),
 			RegistryManifest: composition.RegistryCatalogText(),
@@ -324,9 +324,18 @@ func generatePromoPlan(ctx context.Context, f *facts.Facts, pp plan.Params, doct
 // back to the deterministic baseline on any failure (logged, not fatal).
 func generatePlan(ctx context.Context, f *facts.Facts, pp plan.Params, doctrine string) (*ir.Plan, plan.Provenance, error) {
 	if cfg := plan.FromEnv(); cfg != nil {
-		p, err := cfg.Generate(ctx, f, pp, doctrine)
+		var p *ir.Plan
+		var err error
+		if pp.TwoPass {
+			p, err = cfg.GenerateTwoPass(ctx, f, pp, plan.DoctrineForPass("brief"), plan.DoctrineForPass("scenes"))
+		} else {
+			p, err = cfg.Generate(ctx, f, pp, doctrine)
+		}
 		if err == nil {
 			fmt.Println("      planner: llm")
+			if pp.TwoPass {
+				return p, plan.ComputeProvenanceTwoPass(f, pp, plan.DoctrineForPass("brief"), plan.DoctrineForPass("scenes"), cfg.Model, cfg.Temperature, "llm"), nil
+			}
 			return p, plan.ComputeProvenance(f, pp, doctrine, cfg.Model, cfg.Temperature, "llm"), nil
 		}
 		fmt.Println("      planner: llm failed →", err, "— using baseline")

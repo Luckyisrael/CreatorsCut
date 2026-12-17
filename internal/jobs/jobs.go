@@ -255,7 +255,7 @@ func (m *Manager) Run(ctx context.Context, j *Job) {
 
 	m.setStatus(j, StatusAnalyzing, "plan")
 	pp := plan.Params{SrcKey: io.Mezzanine, Aspect: m.Aspect,
-		CaptionSt: m.CapStyle, CaptionOn: true, Scenes: true,
+		CaptionSt: m.CapStyle, CaptionOn: true, Scenes: true, TwoPass: true,
 		AssetsManifest:   plan.AssetManifest(os.Getenv("MUSIC_DIR"), os.Getenv("SFX_DIR")),
 		MusicTrack:       plan.FirstMusicTrack(os.Getenv("MUSIC_DIR")),
 		RegistryManifest: composition.RegistryCatalogText(),
@@ -264,7 +264,14 @@ func (m *Manager) Run(ctx context.Context, j *Job) {
 	plannerName, provModel, provTemp := "baseline", "", 0.0
 	var p *ir.Plan
 	if cfg := plan.FromEnv(); cfg != nil {
-		if lp, err := cfg.Generate(ctx, f, pp, doctrine); err == nil {
+		var lp *ir.Plan
+		var err error
+		if pp.TwoPass {
+			lp, err = cfg.GenerateTwoPass(ctx, f, pp, plan.DoctrineForPass("brief"), plan.DoctrineForPass("scenes"))
+		} else {
+			lp, err = cfg.Generate(ctx, f, pp, doctrine)
+		}
+		if err == nil {
 			p = lp
 			plannerName, provModel, provTemp = "llm", cfg.Model, cfg.Temperature
 		}
@@ -280,7 +287,11 @@ func (m *Manager) Run(ctx context.Context, j *Job) {
 		fmt.Fprintf(os.Stderr, "[jobs] %s music defaulted from local library\n", j.ID)
 	}
 	writeArtifact(j.OutDir, "plan.json", p)
-	writeArtifact(j.OutDir, "plan-meta.json", plan.ComputeProvenance(f, pp, doctrine, provModel, provTemp, plannerName))
+	prov := plan.ComputeProvenance(f, pp, doctrine, provModel, provTemp, plannerName)
+	if pp.TwoPass {
+		prov = plan.ComputeProvenanceTwoPass(f, pp, plan.DoctrineForPass("brief"), plan.DoctrineForPass("scenes"), provModel, provTemp, plannerName)
+	}
+	writeArtifact(j.OutDir, "plan-meta.json", prov)
 
 	m.setStatus(j, StatusAwaitingApproval, "awaiting_approval")
 }
