@@ -184,3 +184,28 @@ func TestBaselineCutsFillers(t *testing.T) {
 		}
 	}
 }
+
+// The Groq preset is the Qwen vision-capable model at temp 0.6 unless
+// env overrides say otherwise.
+func TestFromEnvGroqQwenDefaults(t *testing.T) {
+	t.Setenv("LLM_PROFILE", "groq")
+	t.Setenv("LLM_API_KEY", "")
+	t.Setenv("GROQ_API_KEY", "test-key")
+	t.Setenv("LLM_MODEL", "")
+	t.Setenv("LLM_BASE_URL", "")
+	t.Setenv("LLM_STYLE", "")
+	t.Setenv("LLM_TEMPERATURE", "")
+	cfg := FromEnv()
+	if cfg == nil {
+		t.Fatal("expected config for groq profile with key set")
+	}
+	if cfg.Model != "qwen/qwen3.8-27b" {
+		t.Fatalf("model = %q, want qwen/qwen3.8-27b", cfg.Model)
+	}
+	if cfg.Temperature != 0.6 {
+		t.Fatalf("temperature = %v, want 0.6 default", cfg.Temperature)
+	}
+	if cfg.MaxTokens != 16384 {
+		t.Fatalf("maxTokens = %d, want 16384 (qwen cap)", cfg.MaxTokens)
+	}
+}
