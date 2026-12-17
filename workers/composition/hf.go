@@ -36,6 +36,8 @@ type RenderOpts struct {
 	// Words is the transcript (word timings) for rail captions on
 	// footage/composite scenes. Empty → no captions.
 	Words []facts.Word
+	// Faces is the measured face track for caption/label placement.
+	Faces []facts.FaceSample
 	// Timeout bounds the whole render; 0 means no extra bound (ctx rules).
 	Timeout time.Duration
 	// MusicDir resolves plan.Audio.Music ids to audio files, same contract

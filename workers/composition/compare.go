@@ -37,7 +37,7 @@ func CompareVariants(ctx context.Context, src string, p *ir.Plan, out ir.Output,
 			}
 		}
 		kit := LoadBrandKit(p.Meta.BrandKit, opts.BrandKitsDir)
-		if _, err := BuildProject(vdir, p, src, out, grade, opts.AssetsDir, kit, nil); err != nil {
+		if _, err := BuildProject(vdir, p, src, out, grade, opts.AssetsDir, kit, nil, nil); err != nil {
 			return "", fmt.Errorf("compare variant %d: %w", i, err)
 		}
 		dirs = append(dirs, vdir)

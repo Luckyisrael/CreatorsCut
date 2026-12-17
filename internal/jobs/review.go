@@ -75,7 +75,7 @@ func (m *Manager) Review(j *Job) (*Review, error) {
 	}
 	// Storyboard frames are best-effort: a missing browser/CLI must not
 	// break the approval payload — rows just lack story_url.
-	_ = m.ensureStoryboards(j, &p, mezz, f.Transcript.Words)
+	_ = m.ensureStoryboards(j, &p, mezz, f.Transcript.Words, f.Face.Samples)
 
 	r := &Review{
 		JobID: j.ID, Status: j.Status,
@@ -167,7 +167,7 @@ func (m *Manager) ThumbPath(j *Job, i int) (string, error) {
 // ensureStoryboards captures one composed-frame PNG per scene for scene
 // plans, cached under OutDir/story/. No-op for segment plans or when the
 // full set already exists.
-func (m *Manager) ensureStoryboards(j *Job, p *ir.Plan, mezz string, words []facts.Word) error {
+func (m *Manager) ensureStoryboards(j *Job, p *ir.Plan, mezz string, words []facts.Word, faces []facts.FaceSample) error {
 	if len(p.Scenes) == 0 {
 		return nil
 	}
@@ -183,7 +183,7 @@ func (m *Manager) ensureStoryboards(j *Job, p *ir.Plan, mezz string, words []fac
 			HFQuality: "draft",
 			Timeout:   15 * time.Minute,
 			AssetsDir: filepath.Join(j.WorkDir, "assets"),
-		}, words)
+		}, words, faces)
 	if err != nil {
 		return err
 	}

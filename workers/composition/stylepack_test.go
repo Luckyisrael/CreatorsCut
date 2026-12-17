@@ -43,7 +43,7 @@ func TestBuildProjectAppliesKit(t *testing.T) {
 		},
 	}
 	if _, err := BuildProject(filepath.Join(dir, "proj"), p, "footage.mp4",
-		ir.Output{Aspect: "9:16", Width: 1080, Height: 1920}, "", "", kit, nil); err != nil {
+		ir.Output{Aspect: "9:16", Width: 1080, Height: 1920}, "", "", kit, nil, nil); err != nil {
 		t.Fatalf("build: %v", err)
 	}
 	html, err := os.ReadFile(filepath.Join(dir, "proj", "compositions", "scene-00.html"))
@@ -73,7 +73,7 @@ func TestBuildProjectMissingFootageErrors(t *testing.T) {
 		},
 	}
 	_, err := BuildProject(filepath.Join(dir, "proj"), p, filepath.Join(dir, "nope.mp4"),
-		ir.Output{Aspect: "9:16", Width: 1080, Height: 1920}, "", "", DefaultBrandKit, nil)
+		ir.Output{Aspect: "9:16", Width: 1080, Height: 1920}, "", "", DefaultBrandKit, nil, nil)
 	if err == nil {
 		t.Fatal("expected error for missing footage source, got nil")
 	}
@@ -85,7 +85,7 @@ func TestBuildProjectMissingFootageErrors(t *testing.T) {
 func TestListItemsDoNotWrap(t *testing.T) {
 	s := ir.Scene{Kind: ir.SceneCard, Component: "list_card", Text: "KEY STEPS",
 		Items: []string{"Define objective", "Set budget"}, Dur: 2}
-	out := sceneFile(s, "scene-00", 1080, 1920, "", DefaultBrandKit, nil, nil)
+	out := sceneFile(s, "scene-00", 1080, 1920, "", DefaultBrandKit, nil, nil, nil)
 	if !strings.Contains(out, "white-space:nowrap") {
 		t.Fatalf("list items missing nowrap:\n%s", out[:min(len(out), 800)])
 	}
@@ -96,12 +96,12 @@ func TestListItemsDoNotWrap(t *testing.T) {
 // frame inspection on a real render, not by any test).
 func TestFootageVideoCoversFrame(t *testing.T) {
 	s := ir.Scene{Kind: ir.SceneFootage, Src: "assets/footage.mp4", In: 0, Out: 5, Layout: ir.LayoutFull}
-	out := sceneFile(s, "scene-00", 1080, 1920, "", DefaultBrandKit, nil, nil)
+	out := sceneFile(s, "scene-00", 1080, 1920, "", DefaultBrandKit, nil, nil, nil)
 	if !strings.Contains(out, `class="clip footage"`) {
 		t.Fatalf("footage video missing cover class:\n%s", out[:min(len(out), 800)])
 	}
 	comp := ir.Scene{Kind: ir.SceneComposite, Src: "assets/footage.mp4", In: 0, Out: 5, Text: "band"}
-	out = sceneFile(comp, "scene-00", 1080, 1920, "", DefaultBrandKit, nil, nil)
+	out = sceneFile(comp, "scene-00", 1080, 1920, "", DefaultBrandKit, nil, nil, nil)
 	if !strings.Contains(out, `class="clip footage"`) {
 		t.Fatalf("composite video missing cover class:\n%s", out[:min(len(out), 800)])
 	}
@@ -116,7 +116,7 @@ func TestTitleSizeScalesWithCanvas(t *testing.T) {
 		t.Fatalf("titleSize(1080)=%d, want ~113 (10.5%% of width)", sz)
 	}
 	s := ir.Scene{Kind: ir.SceneCard, Component: "text_card", Text: "HEADLINE", Dur: 2}
-	out := sceneFile(s, "scene-00", 1080, 1920, "", DefaultBrandKit, nil, nil)
+	out := sceneFile(s, "scene-00", 1080, 1920, "", DefaultBrandKit, nil, nil, nil)
 	if !strings.Contains(out, "font-size:108px") {
 		t.Fatalf("scene root missing scaled font-size:\n%s", out[:min(len(out), 800)])
 	}
@@ -148,12 +148,12 @@ func TestPerformingComponentsRender(t *testing.T) {
 		}
 	}
 	// Kinetic JS must slam words with scale+blur tweens.
-	js := sceneJS(ir.Scene{Kind: ir.SceneCard, Component: "kinetic_slam", Text: "BIG CLAIM", Dur: 2}, nil, nil)
+	js := sceneJS(ir.Scene{Kind: ir.SceneCard, Component: "kinetic_slam", Text: "BIG CLAIM", Dur: 2}, nil, nil, nil)
 	if !strings.Contains(js, "#ks-0") || !strings.Contains(js, "scale:1.45") {
 		t.Fatalf("kinetic JS missing slam tween: %s", js[:min(len(js), 400)])
 	}
 	// Typed words land at length-weighted times, not uniform steps.
-	js = sceneJS(ir.Scene{Kind: ir.SceneCard, Component: "typed_card", Text: "a bb ccc", Dur: 3}, nil, nil)
+	js = sceneJS(ir.Scene{Kind: ir.SceneCard, Component: "typed_card", Text: "a bb ccc", Dur: 3}, nil, nil, nil)
 	if !strings.Contains(js, "#ty-w-2") {
 		t.Fatalf("typed JS missing word tweens: %s", js[:min(len(js), 400)])
 	}
@@ -171,13 +171,18 @@ func TestFootageZoomCaptionsAndOverlays(t *testing.T) {
 		{Text: "far", Start: 30, End: 30.4},
 	}
 	ovs := []overlaySpan{{Start: 1.0, Dur: 1.5, Text: "KEYWORD", Kind: ir.OverlayLowerThird}}
-	out := sceneFile(s, "scene-00", 1080, 1920, "", DefaultBrandKit, words, ovs)
+	faces := []facts.FaceSample{{T: 13, BBox: facts.BBox{X: 0.3, Y: 0.5, W: 0.4, H: 0.35}, Confidence: 0.9}}
+	out := sceneFile(s, "scene-00", 1080, 1920, "", DefaultBrandKit, words, faces, ovs)
 	for _, want := range []string{`id="vidwrap"`, "transform-origin:50.000% 40.000%", `id="cap-0"`, "hello world", `id="ol-0"`, "KEYWORD", "#vidwrap"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("scene HTML missing %q\n%s", want, out[:min(len(out), 900)])
 		}
 	}
-	js := sceneJS(s, ovs, captionSpans(s, words))
+	// Face bottom at 0.85 of frame height lifts the rail to the 20% floor.
+	if !strings.Contains(out, "bottom:20.000%") {
+		t.Fatalf("rail caption not lifted above low face:\n%s", out[:min(len(out), 900)])
+	}
+	js := sceneJS(s, ovs, captionSpans(s, words), nil)
 	if !strings.Contains(js, "scale:1.400") {
 		t.Fatalf("zoom tween missing: %s", js[:min(len(js), 600)])
 	}
@@ -199,7 +204,7 @@ func TestRegistryVarsEscapeBreakout(t *testing.T) {
 		},
 	}
 	if _, err := BuildProject(filepath.Join(dir, "proj"), p, "footage.mp4",
-		ir.Output{Aspect: "9:16", Width: 1080, Height: 1920}, "", "", DefaultBrandKit, nil); err != nil {
+		ir.Output{Aspect: "9:16", Width: 1080, Height: 1920}, "", "", DefaultBrandKit, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	b, err := os.ReadFile(filepath.Join(dir, "proj", "index.html"))
@@ -236,7 +241,7 @@ func TestBuildProjectDeterministicHTML(t *testing.T) {
 	var first map[string][]byte
 	for i := 0; i < 2; i++ {
 		dir := filepath.Join(t.TempDir(), "proj")
-		if _, err := BuildProject(dir, mk(), src, ir.Output{Aspect: "9:16", Width: 1080, Height: 1920}, "", "", DefaultBrandKit, nil); err != nil {
+		if _, err := BuildProject(dir, mk(), src, ir.Output{Aspect: "9:16", Width: 1080, Height: 1920}, "", "", DefaultBrandKit, nil, nil); err != nil {
 			t.Fatal(err)
 		}
 		cur := map[string][]byte{}
@@ -283,7 +288,7 @@ func TestDeterminismSmoke(t *testing.T) {
 			},
 		}
 		proj, err := BuildProject(filepath.Join(dir, "proj"), p, src,
-			ir.Output{Aspect: "9:16", Width: 1080, Height: 1920}, "", "", DefaultBrandKit, nil)
+			ir.Output{Aspect: "9:16", Width: 1080, Height: 1920}, "", "", DefaultBrandKit, nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -335,4 +340,17 @@ func absDiff(a, b int) int {
 		return a - b
 	}
 	return b - a
+}
+
+// Composite slams ride over footage: they must justify to the lower
+// third so the words never cover the speaker's face.
+func TestCompositeSlamJustifiesLow(t *testing.T) {
+	s := ir.Scene{Kind: ir.SceneComposite, Component: "kinetic_slam", Src: "x.mp4", In: 0, Out: 6, Dur: 6, Text: "PRICE MATTERS"}
+	out := sceneFile(s, "scene-00", 1080, 1920, "", DefaultBrandKit, nil, nil, nil)
+	if !strings.Contains(out, ".composite-overlay .slam-wrap{justify-content:flex-end") {
+		t.Fatalf("composite slam not justified low:\n%s", out[:min(len(out), 900)])
+	}
+	if !strings.Contains(out, "composite-overlay") || !strings.Contains(out, `id="ks-0"`) {
+		t.Fatalf("composite kinetic slam not rendered over footage:\n%s", out[:min(len(out), 900)])
+	}
 }
