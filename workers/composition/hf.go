@@ -33,6 +33,9 @@ type RenderOpts struct {
 	// BrandKitsDir resolves plan.Meta.BrandKit style packs (empty →
 	// BRAND_KITS_DIR env or the repo's styles/brand-kits).
 	BrandKitsDir string
+	// Words is the transcript (word timings) for rail captions on
+	// footage/composite scenes. Empty → no captions.
+	Words []facts.Word
 	// Timeout bounds the whole render; 0 means no extra bound (ctx rules).
 	Timeout time.Duration
 	// MusicDir resolves plan.Audio.Music ids to audio files, same contract

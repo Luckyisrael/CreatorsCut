@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"creatorscut/pkg/facts"
 	"creatorscut/pkg/ir"
 	"creatorscut/pkg/media"
 )
@@ -32,7 +33,7 @@ type Project struct {
 // ("" = ungraded). assetsDir holds loose files referenced by image scenes
 // (scene.Src is a basename resolved under it, staged to assets/). Returns
 // the project descriptor.
-func BuildProject(dir string, p *ir.Plan, src string, out ir.Output, grade string, assetsDir string, kit BrandKit) (*Project, error) {
+func BuildProject(dir string, p *ir.Plan, src string, out ir.Output, grade string, assetsDir string, kit BrandKit, words []facts.Word) (*Project, error) {
 	if len(p.Scenes) == 0 {
 		return nil, fmt.Errorf("composition: plan has no scenes")
 	}
@@ -122,8 +123,23 @@ func BuildProject(dir string, p *ir.Plan, src string, out ir.Output, grade strin
 			}
 		}
 		d := s.Duration()
+		var spans []overlaySpan
+		for _, ov := range p.Overlays {
+			if ov.Text == "" {
+				continue
+			}
+			od := ov.Dur
+			if od <= 0 {
+				od = 1.5
+			}
+			lo := maxf(ov.At, start)
+			hi := minf(ov.At+od, start+d)
+			if hi > lo+0.05 {
+				spans = append(spans, overlaySpan{Start: lo - start, Dur: hi - lo, Text: ov.Text, Kind: ov.Type})
+			}
+		}
 		if err := writeFile(filepath.Join(dir, "compositions", id+".html"),
-			sceneFile(s, id, out.Width, out.Height, grade, kit)); err != nil {
+			sceneFile(s, id, out.Width, out.Height, grade, kit, words, spans)); err != nil {
 			return nil, err
 		}
 		hosts.WriteString(fmt.Sprintf(

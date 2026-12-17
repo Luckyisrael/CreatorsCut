@@ -6,14 +6,15 @@ import (
 	"strconv"
 	"strings"
 
+	"creatorscut/pkg/facts"
 	"creatorscut/pkg/ir"
 )
 
 // sceneFile renders one ir.Scene as a HyperFrames sub-composition document.
 // id is the shared host/scene/timeline key (scene-NN); durW/durH are the
 // output canvas pixels.
-func sceneFile(s ir.Scene, id string, durW, durH int, grade string, kit BrandKit) string {
-	body := sceneBody(s, durW, durH, grade, kit)
+func sceneFile(s ir.Scene, id string, durW, durH int, grade string, kit BrandKit, words []facts.Word, overlays []overlaySpan) string {
+	body := sceneBody(s, durW, durH, grade, kit, words, overlays)
 	return fmt.Sprintf(`<!doctype html>
 <html lang="en">
 <head>
@@ -38,7 +39,7 @@ window.__timelines["%s"]=tl;tl.seek(0);
 </template>
 </body>
 </html>`, durW, durH, kit.Ground, durW/10, baseCSSFor(kit), cardCSSFor(kit),
-		id, durW, durH, body, sceneJS(s), id)
+		id, durW, durH, body, sceneJS(s, overlays, captionSpans(s, words)), id)
 }
 
 // Brand token defaults live in stylepack.go (DefaultBrandKit).
@@ -67,6 +68,11 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden}
 .split-frame video{width:100%;height:100%;object-fit:cover}
 .split-panel{position:absolute;left:0;top:0;bottom:0;width:48%;background:__GROUND__;display:flex;align-items:center;justify-content:center;padding:6%}
 .caption-band{position:absolute;top:auto;left:8%;right:8%;bottom:12%;background:rgba(0,0,0,.55);border-radius:16px;padding:4% 5%;backdrop-filter:blur(6px)}
+.vidwrap{position:absolute;inset:0}
+.kw-label{position:absolute;left:10%;bottom:36%;background:rgba(10,10,10,.62);color:#fff;border-radius:14px;padding:.16em .4em;font-weight:800;font-size:.30em;text-transform:uppercase;letter-spacing:.05em;opacity:0}
+.kw-hero{position:absolute;left:8%;right:8%;top:56%;text-align:center;color:#fff;font-weight:900;font-size:.52em;text-transform:uppercase;letter-spacing:.02em;line-height:1.05;text-shadow:0 4px 24px rgba(0,0,0,.6);opacity:0}
+.rail-cap{position:absolute;left:8%;right:8%;bottom:34%;text-align:center;opacity:0}
+.rail-cap span{background:rgba(10,10,10,.62);color:#fff;border-radius:999px;padding:.14em .45em;font-weight:700;font-size:.30em;line-height:1.35}
 `
 
 func baseCSSFor(kit BrandKit) string { return kitCSS(baseCSSRaw, kit) }
@@ -74,17 +80,19 @@ func baseCSSFor(kit BrandKit) string { return kitCSS(baseCSSRaw, kit) }
 // sceneBody emits the inner HTML for a scene. durW is canvas width used to
 // scale type sizes. grade is a raw data-color-grading JSON payload ("")
 // applied to footage elements.
-func sceneBody(s ir.Scene, durW, durH int, grade string, kit BrandKit) string {
+func sceneBody(s ir.Scene, durW, durH int, grade string, kit BrandKit, words []facts.Word, overlays []overlaySpan) string {
+	var body string
 	switch s.Kind {
 	case ir.SceneFootage:
-		return footageBody(s, durW, durH, grade)
+		body = footageBody(s, durW, durH, grade)
 	case ir.SceneComposite:
-		return compositeBody(s, durW, durH, grade)
+		body = compositeBody(s, durW, durH, grade)
 	case ir.SceneImage:
 		return imageBody(s, durW, durH)
 	default:
 		return cardBody(s, durW, durH, kit)
 	}
+	return body + overlaysHTML(overlays) + captionsHTML(captionSpans(s, words))
 }
 
 // imageBody renders a still asset full-bleed with an optional caption band.
@@ -118,16 +126,17 @@ func footageBody(s ir.Scene, durW, durH int, grade string) string {
 	}
 	vid := fmt.Sprintf(`<video id="footage" class="clip footage" src="assets/footage.mp4" data-start="0" data-duration="%s" data-media-start="%s" data-playback-rate="%s"%s muted playsinline></video>`,
 		fnum(d), fnum(s.In), fnum(speedOf(s)), gradeAttr(grade))
+	wrapped := wrapVid(vid, s)
 	switch layout {
 	case ir.LayoutPiP:
-		return fmt.Sprintf(`<div class="pip-frame">%s</div>`, vid)
+		return fmt.Sprintf(`<div class="pip-frame">%s</div>`, wrapped)
 	case ir.LayoutPanel:
-		return fmt.Sprintf(`<div class="panel-frame">%s</div>`, vid)
+		return fmt.Sprintf(`<div class="panel-frame">%s</div>`, wrapped)
 	case ir.LayoutSplit:
 		return fmt.Sprintf(`<div class="split-frame">%s</div><div class="split-panel"><div class="card-title" id="split-text" style="font-size:%dpx">%s</div></div>`,
-			vid, titleSize(durW), html.EscapeString(firstNonEmpty(s.Text, s.Component)))
+			wrapped, titleSize(durW), html.EscapeString(firstNonEmpty(s.Text, s.Component)))
 	default:
-		return vid
+		return wrapped
 	}
 }
 
@@ -141,9 +150,9 @@ func compositeBody(s ir.Scene, durW, durH int, grade string) string {
 		text = strings.Join(s.Items, "  •  ")
 	}
 	if text == "" {
-		return vid
+		return wrapVid(vid, s)
 	}
-	return vid + fmt.Sprintf(`<div class="caption-band clip" id="band" data-start="0.2" data-duration="%s"><div class="card-title" id="band-text" style="font-size:%dpx">%s</div></div>`,
+	return wrapVid(vid, s) + fmt.Sprintf(`<div class="caption-band clip" id="band" data-start="0.2" data-duration="%s"><div class="card-title" id="band-text" style="font-size:%dpx">%s</div></div>`,
 		fnum(d-0.4), titleSize(durW)/2, html.EscapeString(text))
 }
 
@@ -159,10 +168,22 @@ func gradeAttr(grade string) string {
 
 // sceneJS builds the GSAP timeline. Kinetic but restrained: content arrives,
 // holds, and leaves — motion performs, never breathes.
-func sceneJS(s ir.Scene) string {
+func sceneJS(s ir.Scene, overlays []overlaySpan, caps []overlaySpan) string {
 	d := sceneDur(s)
 	if s.Kind == ir.SceneFootage || s.Kind == ir.SceneComposite {
-		return `const tl=gsap.timeline({paused:true});` + seamFade(s, d)
+		js := `const tl=gsap.timeline({paused:true});`
+		if s.Zoom > 1 {
+			js += fmt.Sprintf(`tl.fromTo("#vidwrap",{scale:1},{scale:%s,duration:%s,ease:"power1.inOut"},0);`, fnum(s.Zoom), fnum(d))
+		}
+		for i, ov := range overlays {
+			js += fmt.Sprintf(`tl.fromTo("#ol-%d",{opacity:0,y:14},{opacity:1,y:0,duration:0.18,ease:"power3.out"},%s);`, i, fnum(ov.Start))
+			js += fmt.Sprintf(`tl.to("#ol-%d",{opacity:0,duration:0.12,ease:"power2.in"},%s);`, i, fnum(maxf(ov.Start+0.2, ov.Start+ov.Dur-0.12)))
+		}
+		for i, cp := range caps {
+			js += fmt.Sprintf(`tl.fromTo("#cap-%d",{opacity:0},{opacity:1,duration:0.08},%s);`, i, fnum(cp.Start))
+			js += fmt.Sprintf(`tl.to("#cap-%d",{opacity:0,duration:0.08},%s);`, i, fnum(maxf(cp.Start+0.1, cp.Start+cp.Dur-0.08)))
+		}
+		return js + seamFade(s, d)
 	}
 	if s.Kind == ir.SceneImage {
 		// Ken Burns: a slow push-in keeps a still frame alive without
@@ -387,4 +408,104 @@ func firstNonEmpty(vals ...string) string {
 		}
 	}
 	return ""
+}
+
+// overlaySpan is one timed HTML layer inside a scene (keyword label,
+// hero text, or a rail caption phrase), in scene-local seconds.
+type overlaySpan struct {
+	Start float64
+	Dur   float64
+	Text  string
+	Kind  string
+}
+
+// wrapVid wraps a footage <video> in the zoom target div. The wrapper
+// carries the focal transform-origin; GSAP scales the wrapper (never
+// the timed <video> itself).
+func wrapVid(vid string, s ir.Scene) string {
+	fx, fy := 50.0, 40.0
+	if len(s.Focus) == 2 {
+		fx, fy = s.Focus[0]*100, s.Focus[1]*100
+	}
+	return fmt.Sprintf(`<div class="vidwrap" id="vidwrap" style="transform-origin:%s%% %s%%">%s</div>`, fnum(fx), fnum(fy), vid)
+}
+
+func overlaysHTML(overlays []overlaySpan) string {
+	var b strings.Builder
+	for i, ov := range overlays {
+		cls := "kw-label"
+		if ov.Kind == ir.OverlayHeroText || ov.Kind == ir.OverlayCallout || ov.Kind == ir.OverlayTitleCard {
+			cls = "kw-hero"
+		}
+		b.WriteString(fmt.Sprintf(`<div class="%s" id="ol-%d">%s</div>`, cls, i, html.EscapeString(ov.Text)))
+	}
+	return b.String()
+}
+
+func captionsHTML(caps []overlaySpan) string {
+	var b strings.Builder
+	for i, cp := range caps {
+		b.WriteString(fmt.Sprintf(`<div class="rail-cap" id="cap-%d"><span>%s</span></div>`, i, html.EscapeString(cp.Text)))
+	}
+	return b.String()
+}
+
+// captionSpans groups transcript words overlapping a footage/composite
+// scene's SOURCE range into phrase cues at scene-local times (the
+// rail model: sparse phrases, face stays clean).
+func captionSpans(s ir.Scene, words []facts.Word) []overlaySpan {
+	if s.Kind != ir.SceneFootage && s.Kind != ir.SceneComposite {
+		return nil
+	}
+	sp := speedOf(s)
+	if sp == 0 {
+		sp = 1
+	}
+	type grp struct {
+		start, end float64
+		text       string
+	}
+	var groups []grp
+	var cur grp
+	have := false
+	flush := func() {
+		if have {
+			groups = append(groups, cur)
+		}
+		have = false
+	}
+	lastEnd := 0.0
+	for _, w := range words {
+		if w.End <= s.In || w.Start >= s.Out {
+			continue
+		}
+		if have && (w.Start-lastEnd > 0.45 || w.Start-cur.start > 1.8 || len(cur.text)+len(w.Text) > 42) {
+			flush()
+		}
+		if !have {
+			cur = grp{start: w.Start, end: w.End, text: w.Text}
+			have = true
+		} else {
+			cur.text += " " + w.Text
+			cur.end = w.End
+		}
+		lastEnd = w.End
+	}
+	flush()
+	out := make([]overlaySpan, 0, len(groups))
+	for _, g := range groups {
+		if len(out) >= 12 {
+			break
+		}
+		start := (g.start - s.In) / sp
+		if start < 0 {
+			start = 0
+		}
+		dur := (g.end - g.start) / sp
+		if dur < 0.15 {
+			dur = 0.15
+		}
+		out = append(out, overlaySpan{Start: start, Dur: dur, Text: g.text, Kind: "caption"})
+	}
+	return out
 }
