@@ -15,6 +15,13 @@ import (
 // id is the shared host/scene/timeline key (scene-NN); durW/durH are the
 // output canvas pixels.
 func sceneFile(s ir.Scene, id string, durW, durH int, grade string, kit BrandKit, words []facts.Word, faces []facts.FaceSample, overlays []overlaySpan) string {
+	// Composite card scenes carry designed text; planner overlays would
+	// paint over it (HF layout gate: text_occluded — frame-verified).
+	if s.Kind == ir.SceneComposite {
+		if comp := ir.CanonicalComponent(s.Component); comp != "" && comp != "caption_band" {
+			overlays = nil
+		}
+	}
 	body := sceneBody(s, durW, durH, grade, kit, words, faces, overlays)
 	return fmt.Sprintf(`<!doctype html>
 <html lang="en">
@@ -40,7 +47,7 @@ window.__timelines["%s"]=tl;tl.seek(0);
 </template>
 </body>
 </html>`, durW, durH, kit.Ground, durW/10, baseCSSFor(kit), cardCSSFor(kit),
-		id, durW, durH, body, sceneJS(s, overlays, captionSpans(s, words), typedWordTimes(s, words)), id)
+		id, durW, durH, body, sceneJS(s, overlays, sceneCaptions(s, words, overlays), typedWordTimes(s, words)), id)
 }
 
 // Brand token defaults live in stylepack.go (DefaultBrandKit).
@@ -96,7 +103,7 @@ func sceneBody(s ir.Scene, durW, durH int, grade string, kit BrandKit, words []f
 	default:
 		return cardBody(s, durW, durH, kit)
 	}
-	return body + overlaysHTML(overlays) + captionsHTML(captionSpans(s, words), railBottomPct(s, faces))
+	return body + overlaysHTML(overlays) + captionsHTML(sceneCaptions(s, words, overlays), railBottomPct(s, faces))
 }
 
 // imageBody renders a still asset full-bleed with an optional caption band.
@@ -612,4 +619,32 @@ func railBottomPct(s ir.Scene, faces []facts.FaceSample) float64 {
 		v = 44
 	}
 	return v
+}
+
+// sceneCaptions is captionSpans minus any caption that overlaps a hero
+// overlay in scene-local time: hero text (top 56%) and the rail caption
+// occupy the same band, and stacked they fail the HF layout gate
+// (content_overlap / text_occluded — verified live).
+func sceneCaptions(s ir.Scene, words []facts.Word, overlays []overlaySpan) []overlaySpan {
+	caps := captionSpans(s, words)
+	if len(caps) == 0 {
+		return caps
+	}
+	out := make([]overlaySpan, 0, len(caps))
+	for _, cp := range caps {
+		clash := false
+		for _, ov := range overlays {
+			if ov.Kind != ir.OverlayHeroText && ov.Kind != ir.OverlayCallout && ov.Kind != ir.OverlayTitleCard {
+				continue
+			}
+			if cp.Start < ov.Start+ov.Dur && ov.Start < cp.Start+cp.Dur {
+				clash = true
+				break
+			}
+		}
+		if !clash {
+			out = append(out, cp)
+		}
+	}
+	return out
 }
