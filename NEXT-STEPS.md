@@ -1,0 +1,77 @@
+# CreatorsCut — Remaining v2 work
+
+Everything left from `DIRECTOR-PLAN-v2.md` Steps 3–4 after commits
+through `3889dc5` (Step 4). Executed in the order below: live fixes
+first, then the two evidence items, then the diversity gate, then the
+big render-performance item last. Each item is only ticked when its
+verification evidence exists (build/vet/test + live lab-footage run),
+per AGENTS.md. Item numbers refer to the reviewer list this file was
+created from.
+
+## Fix A — MUSIC_DIR default (item 5)
+
+A fresh deploy ships silent beds: `.env` defines no `MUSIC_DIR`, so
+`EnsureMusic`/`FirstMusicTrack` find no tracks and the planner's asset
+manifest is empty.
+
+- [ ] Vendor a default bed in-repo (`assets/music/default-bed.wav`).
+- [ ] `plan.MusicDir()`: env override, else in-repo `assets/music`
+      (repo-root resolved like doctrine), else "".
+- [ ] All `os.Getenv("MUSIC_DIR")` call sites (pipeline, jobs, promo)
+      use `plan.MusicDir()`.
+- [ ] Unit test: fallback finds the vendored bed; env override wins.
+- [ ] Live: pipeline run with `MUSIC_DIR` unset → plan carries
+      `audio.music`, render QA `music_present` PASS.
+
+## Evidence B1 — Three-video checkpoint (item 4, plan §3.3)
+
+Re-render the three lab videos (Test, New, FreshTest) on the current
+planner and record that device sequences differ, with pairwise
+`DeviceSimilarity` numbers.
+
+- [ ] Fresh two-pass plans for all three.
+- [ ] Device sequence + pairwise similarity table recorded here.
+- [ ] Verdict recorded (sequences differ / stop-and-fix-planner).
+
+## Evidence B2 — Critic improvement gate (item 3, plan §Step4 gate)
+
+Measure before/after `PlanMetrics` around the one capped critic
+revision on lab videos: revision must improve ≥1 metric without
+worsening the others.
+
+- [ ] Per lab video: plan → metrics → storyboard → critique →
+      revision (if issues) → metrics.
+- [ ] Comparison table recorded here; gate verdict per video.
+
+## Fix C — Diversity metric becomes a QA warning (item 2, plan §4.4)
+
+`diversity_similarity_prev` is recorded but nothing reacts to a bad
+score.
+
+- [ ] Threshold chosen from B1/B2 evidence (not guessed).
+- [ ] `render.DiversityCheck(sim)` result appended in jobs QA
+      (`qa.json` `_plan`), non-blocking like other QA failures.
+- [ ] Unit tests for the check; live job run shows it in `qa.json`.
+
+## Item 1 — Per-scene render cache + overlay-only transparency (plan §4.3)
+
+Today the render cache is whole-video: changing one scene re-renders
+everything in HyperFrames.
+
+- [ ] Spike: does HyperFrames 0.10.46 render alpha/transparent
+      output? Record verdict + evidence.
+- [ ] Per-scene clips: render each scene as its own project, cache by
+      hash (scene IR + grade + kit + output + relevant words/faces +
+      footage identity + HF version), concat, then the existing
+      `muxAudio` path unchanged.
+- [ ] Parallel scene renders (bounded workers), whole-render fallback
+      on any per-scene failure.
+- [ ] Live: Test render twice (2nd = all cache hits, QA still PASS,
+      frame-diff clean); one longer lab video (New) through the new
+      path.
+- [ ] Overlay-only rendering implemented if the spike supports it;
+      otherwise documented as deferred with the spike evidence.
+
+## After this file
+
+v2 is closed. Next new work is PLAN.md Phase 2 (productization layer).
