@@ -144,7 +144,8 @@ func (m *Manager) runPromo(ctx context.Context, j *Job) {
 		Script:          script,
 		AssetsManifest:  plan.AssetManifest(os.Getenv("MUSIC_DIR"), os.Getenv("SFX_DIR")),
 		ImageManifest:   plan.ImageManifest(assetDir),
-		RegistryManifest: composition.RegistryCatalogText(),
+		RegistryManifest:  composition.RegistryCatalogText(),
+		BrandKitManifest:  composition.BrandKitCatalogText(),
 	}
 	var p *ir.Plan
 	if cfg := plan.FromEnv(); cfg != nil {

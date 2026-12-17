@@ -36,6 +36,9 @@ type Params struct {
 	// ImageManifest lists available product/brand image filenames for
 	// image scenes (ImageManifest). Empty = no product shots.
 	ImageManifest string
+	// BrandKitManifest lists available style packs (composition.
+	// BrandKitCatalogText) so the planner can set meta.brand_kit.
+	BrandKitManifest string
 }
 
 var outputDims = map[string][2]int{
