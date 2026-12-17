@@ -163,6 +163,9 @@ func (m *Manager) runPromo(ctx context.Context, j *Job) {
 			return
 		}
 	}
+	if plan.EnsureMusic(p, plan.FirstMusicTrack(os.Getenv("MUSIC_DIR"))) {
+		fmt.Fprintf(os.Stderr, "[jobs] %s music defaulted from local library\n", j.ID)
+	}
 	writeArtifact(j.OutDir, "plan.json", p)
 
 	m.setStatus(j, StatusAwaitingApproval, "awaiting_approval")

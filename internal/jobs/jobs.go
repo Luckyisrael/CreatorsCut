@@ -270,6 +270,9 @@ func (m *Manager) Run(ctx context.Context, j *Job) {
 			return
 		}
 	}
+	if plan.EnsureMusic(p, plan.FirstMusicTrack(os.Getenv("MUSIC_DIR"))) {
+		fmt.Fprintf(os.Stderr, "[jobs] %s music defaulted from local library\n", j.ID)
+	}
 	writeArtifact(j.OutDir, "plan.json", p)
 
 	m.setStatus(j, StatusAwaitingApproval, "awaiting_approval")
@@ -360,6 +363,7 @@ func (m *Manager) runRender(ctx context.Context, j *Job) {
 	for _, path := range rendered {
 		qaByFile[filepath.Base(path)] = render.RunChecks(ctx, path, expected, checks)
 	}
+	qaByFile["_plan"] = render.PerceivedEditChecks(&p)
 	writeArtifact(j.OutDir, "qa.json", qaByFile)
 	m.setStatus(j, StatusDone, "done")
 }

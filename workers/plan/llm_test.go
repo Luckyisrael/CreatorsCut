@@ -163,3 +163,24 @@ func TestBaselineEmitsScenes(t *testing.T) {
 		t.Fatalf("baseline scenes missing caption_band composite: %+v", p.Scenes)
 	}
 }
+
+// The baseline floor cuts filler intervals out of kept ranges.
+func TestBaselineCutsFillers(t *testing.T) {
+	f := testFacts()
+	f.Voice = []facts.Interval{{Start: 0, End: 6}}
+	f.Fillers = []facts.Interval{{Start: 2.0, End: 2.4}}
+	f.Transcript.Words = []facts.Word{
+		{Text: "hello", Start: 0.2, End: 0.6},
+		{Text: "um", Start: 2.0, End: 2.4},
+		{Text: "world", Start: 2.5, End: 3.0},
+	}
+	p, err := Baseline(f, testParams())
+	if err != nil {
+		t.Fatalf("baseline: %v", err)
+	}
+	for _, s := range p.FootageSegments() {
+		if s.In < 2.4 && s.Out > 2.0 {
+			t.Fatalf("segment %v-%v overlaps filler interval", s.In, s.Out)
+		}
+	}
+}

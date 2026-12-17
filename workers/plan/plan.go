@@ -131,6 +131,8 @@ func pickSegments(f *facts.Facts, maxSegs int) []ir.Segment {
 			Reason: "voice",
 		})
 	}
+	// Cut filler intervals out of kept ranges (word-level tightening).
+	segs = subtractIntervals(segs, f.Fillers)
 	// Split any segment that swallows a long silence.
 	var out []ir.Segment
 	for _, s := range segs {
@@ -383,4 +385,43 @@ func wordsInRange(f *facts.Facts, in, out float64, n int) string {
 		}
 	}
 	return strings.Join(parts, " ")
+}
+
+// subtractIntervals cuts filler intervals out of segments, dropping
+// slivers under 0.25s. Deterministic baseline equivalent of the LLM's
+// filler-aware ranges.
+func subtractIntervals(segs []ir.Segment, cuts []facts.Interval) []ir.Segment {
+	if len(cuts) == 0 {
+		return segs
+	}
+	var out []ir.Segment
+	for _, s := range segs {
+		pieces := []ir.Segment{s}
+		for _, c := range cuts {
+			var next []ir.Segment
+			for _, pc := range pieces {
+				if c.End <= pc.In || c.Start >= pc.Out {
+					next = append(next, pc)
+					continue
+				}
+				if c.Start > pc.In+0.05 {
+					left := pc
+					left.Out = c.Start
+					next = append(next, left)
+				}
+				if c.End < pc.Out-0.05 {
+					right := pc
+					right.In = c.End
+					next = append(next, right)
+				}
+			}
+			pieces = next
+		}
+		for _, pc := range pieces {
+			if pc.Out-pc.In >= 0.25 {
+				out = append(out, pc)
+			}
+		}
+	}
+	return out
 }
