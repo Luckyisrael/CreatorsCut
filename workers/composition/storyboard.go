@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"creatorscut/pkg/facts"
 	"creatorscut/pkg/ir"
 	"creatorscut/pkg/media"
 )
@@ -59,7 +60,7 @@ func RunSnapshot(ctx context.Context, projectDir string, times []float64, outDir
 // Storyboard renders the scene composition project (no video encode) and
 // captures one PNG per scene at its midpoint — the approval-gate preview.
 // dstDir receives frame-*.png files; returned paths align with p.Scenes.
-func Storyboard(ctx context.Context, src string, p *ir.Plan, out ir.Output, workDir, dstDir string, opts RenderOpts) ([]string, error) {
+func Storyboard(ctx context.Context, src string, p *ir.Plan, out ir.Output, workDir, dstDir string, opts RenderOpts, words []facts.Word) ([]string, error) {
 	if len(p.Scenes) == 0 {
 		return nil, fmt.Errorf("composition: plan has no scenes")
 	}
@@ -69,7 +70,7 @@ func Storyboard(ctx context.Context, src string, p *ir.Plan, out ir.Output, work
 		grade = g
 	}
 	kit := LoadBrandKit(p.Meta.BrandKit, opts.BrandKitsDir)
-	proj, err := BuildProject(projDir, p, src, out, grade, opts.AssetsDir, kit)
+	proj, err := BuildProject(projDir, p, src, out, grade, opts.AssetsDir, kit, words)
 	if err != nil {
 		return nil, err
 	}

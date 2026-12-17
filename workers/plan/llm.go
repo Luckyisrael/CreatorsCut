@@ -168,6 +168,7 @@ func buildScenePrompt(factsJSON []byte, p Params, doctrine string) string {
 Schema:
 {"meta":{"type":"talking_head_reel","version":2,"grade":"GRADE_INTENT","brand_kit":"KIT_ID","brief":"BRIEF","outputs":[{"aspect":"9:16","width":1080,"height":1920}]},
  "scenes":[SCENES],
+ "overlays":[{"at":0.0,"type":"lower_third","text":"KEYWORD","dur":1.5}],
  "audio":{"voice_cleanup":true}}
 
 meta.grade (optional): a color-grade intent applied to all footage — e.g. "warm cinematic", "moody teal", "bright natural", "film fade". Pick one that fits the content's mood; omit for no grade.
@@ -176,6 +177,7 @@ Punch-ins: footage/composite scenes may set "zoom":1.15-1.6 with "focus":[x,y] (
 Fillers: facts.fillers lists um/uh intervals — cut segment ranges AROUND them so they never sound.
 Music: set audio.music to a track from the available-audio manifest that fits the brief's mood; omit only when the manifest is empty.
 Face presence: while narration continues over a designed beat, prefer composite/pip so the speaker stays present; spend full-screen cards on climaxes. (Validator rejects faceless stretches over 8s, faceless share over 40%, and visually static footage over 24s.)
+Keyword labels: sparse overlays ride footage beats — "lower_third" for a ≤4-word keyword label, "hero_text"/"callout" for one big climax phrase. at/dur are OUTPUT-timeline seconds (walk your scenes in order), at most one label per ~8s, never covering the face.
 meta.brand_kit (optional): a style pack id — sets the palette for every designed scene. Pick one whose ground/ink/accent fit the content's mood (dark+moody for serious, light+warm for friendly); omit for default.
 
 Scene kinds (scenes play IN ORDER on the output timeline):

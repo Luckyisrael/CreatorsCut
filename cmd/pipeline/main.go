@@ -239,6 +239,7 @@ func main() {
 			MusicDir:     os.Getenv("MUSIC_DIR"),
 			SfxDir:       os.Getenv("SFX_DIR"),
 			VoiceSpans:   composition.SpeechSpans(f.Transcript.Words, 0.6),
+			Words:        f.Transcript.Words,
 			AssetsDir:    filepath.Join(*work, "assets"),
 			BrandKitsDir: os.Getenv("BRAND_KITS_DIR"),
 		}
