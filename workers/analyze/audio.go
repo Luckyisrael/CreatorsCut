@@ -3,6 +3,7 @@ package analyze
 import (
 	"context"
 	"fmt"
+	"math"
 	"os/exec"
 	"regexp"
 	"strconv"
@@ -122,11 +123,21 @@ func rmsEnvelope(ctx context.Context, wav string, windowSec float64) ([]float64,
 	if err != nil {
 		return nil, fmt.Errorf("envelope: %w", err)
 	}
-	var env []float64
+	return parseRMSLog(out), nil
+}
+
+// parseRMSLog extracts RMS levels, flooring non-finite values (digital
+// silence reads -inf) to -120dB — encoding/json refuses ±Inf/NaN, and
+// one silent segment used to kill the whole facts marshal.
+func parseRMSLog(out []byte) []float64 {
 	re := regexp.MustCompile(`RMS_level=(-?[\d.]+|-?inf|-?nan)`)
+	var env []float64
 	for _, m := range re.FindAllSubmatch(out, -1) {
 		v, _ := strconv.ParseFloat(string(m[1]), 64)
+		if math.IsInf(v, 0) || math.IsNaN(v) {
+			v = -120
+		}
 		env = append(env, v)
 	}
-	return env, nil
+	return env
 }

@@ -3,6 +3,7 @@ package render
 import (
 	"testing"
 
+	"creatorscut/pkg/facts"
 	"creatorscut/pkg/ir"
 )
 
@@ -30,7 +31,7 @@ func TestPerceivedEditChecksGoodMix(t *testing.T) {
 		{Kind: ir.SceneCard, Component: "text_card", Text: "T", Dur: 2},
 		{Kind: ir.SceneFootage, Src: "x.mp4", In: 7, Out: 11},
 	}, "bed-01")
-	for _, r := range PerceivedEditChecks(p) {
+	for _, r := range PerceivedEditChecks(p, nil) {
 		if !r.Pass {
 			t.Errorf("%s: expected pass, got %q", r.Name, r.Detail)
 		}
@@ -42,11 +43,41 @@ func TestPerceivedEditChecksFacelessAndSilent(t *testing.T) {
 		{Kind: ir.SceneFootage, Src: "x.mp4", In: 0, Out: 4},
 		{Kind: ir.SceneCard, Component: "text_card", Text: "T", Dur: 10},
 	}, "")
-	results := PerceivedEditChecks(p)
+	results := PerceivedEditChecks(p, nil)
 	if r, ok := checkByName(results, "faceless_share"); !ok || r.Pass {
 		t.Errorf("faceless_share should fail: %+v", results)
 	}
 	if r, ok := checkByName(results, "music_present"); !ok || r.Pass {
 		t.Errorf("music_present should fail when no bed: %+v", results)
+	}
+}
+
+// Geometry catches what taste checks miss: a lower-third label whose
+// assumed box intersects the measured face box is the reference
+// video's #1 complaint, detected without any vision model.
+func TestPerceivedEditChecksCollisionsAndMetrics(t *testing.T) {
+	p := planWith([]ir.Scene{
+		{Kind: ir.SceneFootage, Src: "x.mp4", In: 0, Out: 6},
+		{Kind: ir.SceneComposite, Component: "caption_band", Src: "x.mp4", In: 6, Out: 10, Dur: 4},
+	}, "bed-01")
+	p.Overlays = []ir.Overlay{{At: 1, Type: ir.OverlayLowerThird, Text: "KEY", Dur: 1.5}}
+	f := &facts.Facts{
+		Meta: facts.Meta{Duration: 10, FPS: 30, Width: 720, Height: 1280, HasAudio: true},
+		Face: facts.FaceTrack{FPS: 2, Samples: []facts.FaceSample{
+			{T: 1, BBox: facts.BBox{X: 0.3, Y: 0.55, W: 0.4, H: 0.25}, Confidence: 0.9},
+		}},
+	}
+	got := PerceivedEditChecks(p, f)
+	if r, ok := checkByName(got, "overlay_face_collisions"); !ok || r.Pass {
+		t.Errorf("expected collision failure for low-face label, got %+v", got)
+	}
+	m := PlanMetrics(p, f)
+	for _, k := range []string{"duration_s", "faceless_share", "cuts_per_min", "music_present", "collisions"} {
+		if _, ok := m[k]; !ok {
+			t.Errorf("PlanMetrics missing %q (keys: %v)", k, m)
+		}
+	}
+	if m["collisions"] != 1 || m["music_present"] != 1 {
+		t.Errorf("unexpected metrics: %v", m)
 	}
 }

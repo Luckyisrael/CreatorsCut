@@ -83,3 +83,20 @@ func TestComplement(t *testing.T) {
 		t.Fatalf("bad complement %+v", voice)
 	}
 }
+
+// Digital silence reads RMS -inf; encoding/json refuses ±Inf, so the
+// envelope parser must floor non-finite values (found by the b-roll /
+// screen fixtures, which contain true-silence segments).
+func TestParseRMSLogFloorsNonFinite(t *testing.T) {
+	log := "RMS_level=-23.5\nRMS_level=-inf\nRMS_level=nan\nRMS_level=-40.0\n"
+	got := parseRMSLog([]byte(log))
+	want := []float64{-23.5, -120, -120, -40.0}
+	if len(got) != len(want) {
+		t.Fatalf("got %v want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("[%d] got %v want %v (all: %v)", i, got[i], want[i], got)
+		}
+	}
+}
