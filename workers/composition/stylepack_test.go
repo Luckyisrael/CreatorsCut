@@ -179,3 +179,31 @@ func TestFootageZoomCaptionsAndOverlays(t *testing.T) {
 		t.Fatal("words outside the scene range leaked into captions")
 	}
 }
+
+// Registry params land in a single-quoted HTML attribute — a quote in
+// planner text must never break out of it.
+func TestRegistryVarsEscapeBreakout(t *testing.T) {
+	dir := t.TempDir()
+	p := &ir.Plan{
+		Meta: ir.Meta{Type: "talking_head_reel", Version: 2,
+			Outputs: []ir.Output{{Aspect: "9:16", Width: 1080, Height: 1920}}},
+		Scenes: []ir.Scene{
+			{Kind: ir.SceneCard, Component: "chart-story", Dur: 2,
+				Params: map[string]any{"title": "x'><script>alert(1)</script>"}},
+		},
+	}
+	if _, err := BuildProject(filepath.Join(dir, "proj"), p, "footage.mp4",
+		ir.Output{Aspect: "9:16", Width: 1080, Height: 1920}, "", "", DefaultBrandKit, nil); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "proj", "index.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "'><script>") {
+		t.Fatalf("params broke out of the attribute:\n%s", string(b))
+	}
+	if !strings.Contains(string(b), "\u0027") {
+		t.Fatalf("expected escaped quote in data-variable-values:\n%s", string(b))
+	}
+}

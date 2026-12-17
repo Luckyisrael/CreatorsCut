@@ -81,6 +81,12 @@ func (m *Manager) runPromo(ctx context.Context, j *Job) {
 	// Product/brand assets → job asset dir (image scenes resolve basenames).
 	assetDir := filepath.Join(j.WorkDir, "assets")
 	for _, a := range j.Assets {
+		if !m.sourceAllowed(a) {
+			m.fail(j, fmt.Errorf("promo asset outside data dir: %s (set CREATORSCUT_ALLOW_ANY_SOURCE=1 for dev fixtures)", a))
+			return
+		}
+	}
+	for _, a := range j.Assets {
 		if err := copyAsset(a, assetDir); err != nil {
 			m.fail(j, fmt.Errorf("promo asset %s: %w", a, err))
 			return

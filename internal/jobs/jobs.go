@@ -94,6 +94,9 @@ func (m *Manager) CreateJob(projectID, srcPath string) (*Job, error) {
 	if _, err := os.Stat(srcPath); err != nil {
 		return nil, fmt.Errorf("source not found: %w", err)
 	}
+	if !m.sourceAllowed(srcPath) {
+		return nil, fmt.Errorf("source outside data dir: %s (set CREATORSCUT_ALLOW_ANY_SOURCE=1 for dev fixtures)", srcPath)
+	}
 	id := fmt.Sprintf("j_%d", time.Now().UnixNano())
 	j := &Job{
 		ID:         id,
@@ -426,4 +429,22 @@ func findMezzanine(workDir string) (string, error) {
 		return matches[0], nil
 	}
 	return "", fmt.Errorf("no mezzanine found in %s", workDir)
+}
+
+// sourceAllowed reports whether path (absolute) lives inside the job
+// data root. CREATORSCUT_ALLOW_ANY_SOURCE=1 bypasses for local dev
+// fixtures outside the data dir.
+func (m *Manager) sourceAllowed(path string) bool {
+	if os.Getenv("CREATORSCUT_ALLOW_ANY_SOURCE") == "1" {
+		return true
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return false
+	}
+	root, err := filepath.Abs(m.RootDir)
+	if err != nil {
+		return false
+	}
+	return abs == root || strings.HasPrefix(abs, root+string(filepath.Separator))
 }

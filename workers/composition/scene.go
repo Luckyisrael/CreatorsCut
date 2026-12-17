@@ -22,7 +22,7 @@ func sceneFile(s ir.Scene, id string, durW, durH int, grade string, kit BrandKit
 </head>
 <body>
 <template>
-<script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+<script src="assets/gsap.min.js"></script>
 <style>
 #root{position:absolute;inset:0;width:%dpx;height:%dpx;overflow:hidden;background:%s;font-size:%dpx}
 .clip{position:absolute;inset:0}

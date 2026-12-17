@@ -1,6 +1,7 @@
 package composition
 
 import (
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -15,6 +16,13 @@ import (
 
 // mediaAsset is the project-relative path scenes reference for footage.
 const mediaAsset = "assets/footage.mp4"
+
+// gsapJS is the vendored GSAP runtime (standard license, header
+// retained in-file). Generated projects reference it locally so
+// renders never depend on the jsdelivr CDN.
+//
+//go:embed assets/gsap.min.js
+var gsapJS []byte
 
 // Project is a generated HyperFrames project on disk.
 type Project struct {
@@ -42,6 +50,9 @@ func BuildProject(dir string, p *ir.Plan, src string, out ir.Output, grade strin
 	}
 	if err := os.MkdirAll(filepath.Join(dir, "assets"), 0o755); err != nil {
 		return nil, err
+	}
+	if err := writeFile(filepath.Join(dir, "assets", "gsap.min.js"), string(gsapJS)); err != nil {
+		return nil, fmt.Errorf("composition: write gsap asset: %w", err)
 	}
 	// HF resolves asset paths relative to the project dir, so the link
 	// target must be absolute — a relative src would dangle inside assets/.
@@ -89,7 +100,11 @@ func BuildProject(dir string, p *ir.Plan, src string, out ir.Output, grade strin
 				vars := ""
 				if len(s.Params) > 0 {
 					if b, err := json.Marshal(s.Params); err == nil {
-						vars = fmt.Sprintf(` data-variable-values='%s'`, string(b))
+						// Single-quoted attr: a raw ' in params would break
+						// out — \u0027 is valid JSON escaping, decoded by
+						// the variable parser.
+						safe := strings.ReplaceAll(string(b), "'", "\\u0027")
+						vars = fmt.Sprintf(` data-variable-values='%s'`, safe)
 					}
 				}
 				hosts.WriteString(fmt.Sprintf(
@@ -185,7 +200,7 @@ func indexHTML(p *Project, hosts string) string {
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=%d, height=%d"/>
-<script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+<script src="assets/gsap.min.js"></script>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
 html,body{margin:0;width:%dpx;height:%dpx;overflow:hidden;background:#000}
