@@ -148,8 +148,8 @@ func (m *Manager) runPromo(ctx context.Context, j *Job) {
 		CaptionSt: m.CapStyle, CaptionOn: false, Scenes: true,
 		Promo:            true,
 		Script:           script,
-		AssetsManifest:   plan.AssetManifest(os.Getenv("MUSIC_DIR"), os.Getenv("SFX_DIR")),
-		MusicTrack:       plan.FirstMusicTrack(os.Getenv("MUSIC_DIR")),
+		AssetsManifest:   plan.AssetManifest(plan.MusicDir(), os.Getenv("SFX_DIR")),
+		MusicTrack:       plan.FirstMusicTrack(plan.MusicDir()),
 		ImageManifest:    plan.ImageManifest(assetDir),
 		RegistryManifest: composition.RegistryCatalogText(),
 		BrandKitManifest: composition.BrandKitCatalogText(),
@@ -172,7 +172,7 @@ func (m *Manager) runPromo(ctx context.Context, j *Job) {
 			return
 		}
 	}
-	if plan.EnsureMusic(p, plan.FirstMusicTrack(os.Getenv("MUSIC_DIR"))) {
+	if plan.EnsureMusic(p, plan.FirstMusicTrack(plan.MusicDir())) {
 		fmt.Fprintf(os.Stderr, "[jobs] %s music defaulted from local library\n", j.ID)
 	}
 	writeArtifact(j.OutDir, "plan.json", p)

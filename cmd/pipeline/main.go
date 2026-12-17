@@ -167,8 +167,8 @@ func main() {
 			SrcKey: io.Mezzanine, Aspect: *aspect,
 			CaptionSt: *capStyle, CaptionOn: *captions,
 			Scenes: *planMode == "scenes", TwoPass: *planMode == "scenes",
-			AssetsManifest:   plan.AssetManifest(os.Getenv("MUSIC_DIR"), os.Getenv("SFX_DIR")),
-			MusicTrack:       plan.FirstMusicTrack(os.Getenv("MUSIC_DIR")),
+			AssetsManifest:   plan.AssetManifest(plan.MusicDir(), os.Getenv("SFX_DIR")),
+			MusicTrack:       plan.FirstMusicTrack(plan.MusicDir()),
 			RegistryManifest: composition.RegistryCatalogText(),
 			BrandKitManifest: composition.BrandKitCatalogText(),
 		}
@@ -217,7 +217,7 @@ func main() {
 			WorkDir:      filepath.Join(*work, "hf-cmp"),
 			HFQuality:    "draft",
 			Timeout:      3 * time.Hour,
-			MusicDir:     os.Getenv("MUSIC_DIR"),
+			MusicDir:     plan.MusicDir(),
 			SfxDir:       os.Getenv("SFX_DIR"),
 			BrandKitsDir: os.Getenv("BRAND_KITS_DIR"),
 		}
@@ -243,7 +243,7 @@ func main() {
 			WorkDir:      filepath.Join(*work, "hf"),
 			HFQuality:    hq,
 			Timeout:      3 * time.Hour,
-			MusicDir:     os.Getenv("MUSIC_DIR"),
+			MusicDir:     plan.MusicDir(),
 			SfxDir:       os.Getenv("SFX_DIR"),
 			VoiceSpans:   composition.SpeechSpans(f.Transcript.Words, 0.6),
 			Words:        f.Transcript.Words,
@@ -268,7 +268,7 @@ func main() {
 		rn := &render.Stage{
 			WorkDir:  filepath.Join(*work, "render"),
 			Quality:  render.Quality(*quality),
-			MusicDir: os.Getenv("MUSIC_DIR"),
+			MusicDir: plan.MusicDir(),
 			SfxDir:   os.Getenv("SFX_DIR"),
 		}
 		if len(p.Meta.Outputs) > 1 {
@@ -345,7 +345,7 @@ func generatePlan(ctx context.Context, f *facts.Facts, pp plan.Params, doctrine 
 	if err != nil {
 		return nil, plan.Provenance{}, err
 	}
-	if plan.EnsureMusic(p, plan.FirstMusicTrack(os.Getenv("MUSIC_DIR"))) {
+	if plan.EnsureMusic(p, plan.FirstMusicTrack(plan.MusicDir())) {
 		fmt.Println("      music: defaulted from local library")
 	}
 	fmt.Println("      planner: baseline")

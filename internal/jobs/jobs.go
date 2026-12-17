@@ -258,8 +258,8 @@ func (m *Manager) Run(ctx context.Context, j *Job) {
 	m.setStatus(j, StatusAnalyzing, "plan")
 	pp := plan.Params{SrcKey: io.Mezzanine, Aspect: m.Aspect,
 		CaptionSt: m.CapStyle, CaptionOn: true, Scenes: true, TwoPass: true,
-		AssetsManifest:   plan.AssetManifest(os.Getenv("MUSIC_DIR"), os.Getenv("SFX_DIR")),
-		MusicTrack:       plan.FirstMusicTrack(os.Getenv("MUSIC_DIR")),
+		AssetsManifest:   plan.AssetManifest(plan.MusicDir(), os.Getenv("SFX_DIR")),
+		MusicTrack:       plan.FirstMusicTrack(plan.MusicDir()),
 		RegistryManifest: composition.RegistryCatalogText(),
 		BrandKitManifest: composition.BrandKitCatalogText()}
 	doctrine := plan.DoctrineFromEnv()
@@ -286,7 +286,7 @@ func (m *Manager) Run(ctx context.Context, j *Job) {
 			return
 		}
 	}
-	if plan.EnsureMusic(p, plan.FirstMusicTrack(os.Getenv("MUSIC_DIR"))) {
+	if plan.EnsureMusic(p, plan.FirstMusicTrack(plan.MusicDir())) {
 		fmt.Fprintf(os.Stderr, "[jobs] %s music defaulted from local library\n", j.ID)
 	}
 	writeArtifact(j.OutDir, "plan.json", p)
@@ -336,7 +336,7 @@ func (m *Manager) runRender(ctx context.Context, j *Job) {
 			WorkDir:      filepath.Join(j.WorkDir, "hf"),
 			HFQuality:    hq,
 			Timeout:      3 * time.Hour,
-			MusicDir:     os.Getenv("MUSIC_DIR"),
+			MusicDir:     plan.MusicDir(),
 			SfxDir:       os.Getenv("SFX_DIR"),
 			VoiceSpans:   composition.SpeechSpans(f.Transcript.Words, 0.6),
 			Words:        f.Transcript.Words,
@@ -378,7 +378,7 @@ func (m *Manager) runRender(ctx context.Context, j *Job) {
 		}
 	} else {
 		rn := &render.Stage{WorkDir: filepath.Join(j.WorkDir, "render"),
-			Quality: m.quality(), MusicDir: os.Getenv("MUSIC_DIR"), SfxDir: os.Getenv("SFX_DIR")}
+			Quality: m.quality(), MusicDir: plan.MusicDir(), SfxDir: os.Getenv("SFX_DIR")}
 		if len(p.Meta.Outputs) > 1 {
 			rendered, err = rn.RunAll(ctx, mezz, &p, &f, j.OutDir)
 		} else {
@@ -588,7 +588,7 @@ func (m *Manager) critiqueRevision(ctx context.Context, j *Job, p **ir.Plan, f *
 		return
 	}
 	*p = lp
-	plan.EnsureMusic(*p, plan.FirstMusicTrack(os.Getenv("MUSIC_DIR")))
+	plan.EnsureMusic(*p, plan.FirstMusicTrack(plan.MusicDir()))
 	writeArtifact(j.OutDir, "plan.json", *p)
 	writeArtifact(j.OutDir, "plan-meta.json", plan.ComputeProvenance(f, pp, aug, cfg.Model, cfg.Temperature, "llm"))
 }

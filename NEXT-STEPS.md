@@ -14,13 +14,13 @@ A fresh deploy ships silent beds: `.env` defines no `MUSIC_DIR`, so
 `EnsureMusic`/`FirstMusicTrack` find no tracks and the planner's asset
 manifest is empty.
 
-- [ ] Vendor a default bed in-repo (`assets/music/default-bed.wav`).
-- [ ] `plan.MusicDir()`: env override, else in-repo `assets/music`
+- [x] Vendor a default bed in-repo (`assets/music/default-bed.wav`).
+- [x] `plan.MusicDir()`: env override, else in-repo `assets/music`
       (repo-root resolved like doctrine), else "".
-- [ ] All `os.Getenv("MUSIC_DIR")` call sites (pipeline, jobs, promo)
+- [x] All `os.Getenv("MUSIC_DIR")` call sites (pipeline, jobs, promo)
       use `plan.MusicDir()`.
-- [ ] Unit test: fallback finds the vendored bed; env override wins.
-- [ ] Live: pipeline run with `MUSIC_DIR` unset → plan carries
+- [x] Unit test: fallback finds the vendored bed; env override wins.
+- [x] Live: pipeline run with `MUSIC_DIR` unset → plan carries
       `audio.music`, render QA `music_present` PASS.
 
 ## Evidence B1 — Three-video checkpoint (item 4, plan §3.3)
