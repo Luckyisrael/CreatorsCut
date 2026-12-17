@@ -146,6 +146,7 @@ func main() {
 		len(f.Transcript.Words), len(f.Silences), len(f.Scenes), f.Audio.LUFS)
 
 	var p *ir.Plan
+	var prov plan.Provenance
 	if *planIn != "" {
 		fmt.Println("[3/4] skipped — loading plan:", *planIn)
 		b, err := os.ReadFile(*planIn)
@@ -155,6 +156,9 @@ func main() {
 		p = &ir.Plan{}
 		if err := json.Unmarshal(b, p); err != nil {
 			fatal(fmt.Errorf("parse plan: %w", err))
+		}
+		if err := p.Migrate(); err != nil {
+			fatal(fmt.Errorf("migrate plan: %w", err))
 		}
 	} else {
 		// 3. PLAN — plan.json (LLM if configured, else deterministic baseline)
@@ -178,9 +182,9 @@ func main() {
 		}
 		doctrine := plan.DoctrineFromEnv()
 		if promoMode {
-			p, err = generatePromoPlan(ctx, f, pp, doctrine, scriptText, filepath.Join(*work, "assets"))
+			p, prov, err = generatePromoPlan(ctx, f, pp, doctrine, scriptText, filepath.Join(*work, "assets"))
 		} else {
-			p, err = generatePlan(ctx, f, pp, doctrine)
+			p, prov, err = generatePlan(ctx, f, pp, doctrine)
 		}
 		if err != nil {
 			fatal(fmt.Errorf("plan: %w", err))
@@ -192,6 +196,9 @@ func main() {
 		fmt.Println("      brand kit override:", *brandkit)
 	}
 	writeJSON(planPath, p)
+	if *planIn == "" {
+		writeJSON(filepath.Join(out, "plan-meta.json"), prov)
+	}
 	fmt.Printf("      plan v%d: %d segments, captions=%v, overlays=%d\n",
 		p.Meta.Version, len(p.FootageSegments()), p.Captions != nil, len(p.Overlays))
 
@@ -296,43 +303,43 @@ func main() {
 
 // generatePromoPlan mirrors generatePlan but falls back to the promo
 // baseline — ad scenes with image beats, not footage segments.
-func generatePromoPlan(ctx context.Context, f *facts.Facts, pp plan.Params, doctrine, script, assetDir string) (*ir.Plan, error) {
+func generatePromoPlan(ctx context.Context, f *facts.Facts, pp plan.Params, doctrine, script, assetDir string) (*ir.Plan, plan.Provenance, error) {
 	if cfg := plan.FromEnv(); cfg != nil {
 		p, err := cfg.Generate(ctx, f, pp, doctrine)
 		if err == nil {
 			fmt.Println("      planner: llm")
-			return p, nil
+			return p, plan.ComputeProvenance(f, pp, doctrine, cfg.Model, cfg.Temperature, "llm"), nil
 		}
 		fmt.Println("      planner: llm failed →", err, "— using promo baseline")
 	}
 	p, err := plan.BaselinePromo(f, pp, plan.ImageNames(assetDir), script)
 	if err != nil {
-		return nil, err
+		return nil, plan.Provenance{}, err
 	}
 	fmt.Println("      planner: promo baseline")
-	return p, nil
+	return p, plan.ComputeProvenance(f, pp, doctrine, "", 0, "baseline"), nil
 }
 
 // generatePlan prefers the LLM planner when LLM_API_KEY is set; falls
 // back to the deterministic baseline on any failure (logged, not fatal).
-func generatePlan(ctx context.Context, f *facts.Facts, pp plan.Params, doctrine string) (*ir.Plan, error) {
+func generatePlan(ctx context.Context, f *facts.Facts, pp plan.Params, doctrine string) (*ir.Plan, plan.Provenance, error) {
 	if cfg := plan.FromEnv(); cfg != nil {
 		p, err := cfg.Generate(ctx, f, pp, doctrine)
 		if err == nil {
 			fmt.Println("      planner: llm")
-			return p, nil
+			return p, plan.ComputeProvenance(f, pp, doctrine, cfg.Model, cfg.Temperature, "llm"), nil
 		}
 		fmt.Println("      planner: llm failed →", err, "— using baseline")
 	}
 	p, err := plan.Baseline(f, pp)
 	if err != nil {
-		return nil, err
+		return nil, plan.Provenance{}, err
 	}
 	if plan.EnsureMusic(p, plan.FirstMusicTrack(os.Getenv("MUSIC_DIR"))) {
 		fmt.Println("      music: defaulted from local library")
 	}
 	fmt.Println("      planner: baseline")
-	return p, nil
+	return p, plan.ComputeProvenance(f, pp, doctrine, "", 0, "baseline"), nil
 }
 
 // promoScript resolves the -promo value: literal text or a readable .txt.

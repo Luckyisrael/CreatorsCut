@@ -58,11 +58,11 @@ type FactsSummary struct {
 // Review builds the approval payload for a job whose plan exists.
 // Generates per-segment poster frames on first call, cached afterwards.
 func (m *Manager) Review(j *Job) (*Review, error) {
-	var p ir.Plan
-	var f facts.Facts
-	if err := readArtifact(j.OutDir, "plan.json", &p); err != nil {
+	p, err := readPlan(j.OutDir)
+	if err != nil {
 		return nil, fmt.Errorf("plan not ready: %w", err)
 	}
+	var f facts.Facts
 	if err := readArtifact(j.OutDir, "facts.json", &f); err != nil {
 		return nil, fmt.Errorf("facts not ready: %w", err)
 	}
