@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"creatorscut/pkg/ir"
 )
 
 // audioExts are the file types the renderers can mix.
@@ -109,4 +111,22 @@ func FirstMusicTrack(dir string) string {
 		return ""
 	}
 	return names[0]
+}
+
+// EnsureMusic fills audio.music from the local library when the planner
+// left it empty. Returns true when it changed the plan. Music is a
+// default finish, not an optional garnish — a silent bed is a choice
+// the director must make explicitly, and the prompt already asks.
+func EnsureMusic(p *ir.Plan, track string) bool {
+	if p == nil || track == "" {
+		return false
+	}
+	if p.Audio == nil {
+		p.Audio = &ir.Audio{VoiceCleanup: true}
+	}
+	if p.Audio.Music != "" {
+		return false
+	}
+	p.Audio.Music = track
+	return true
 }

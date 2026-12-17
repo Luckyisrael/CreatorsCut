@@ -284,6 +284,7 @@ func main() {
 		checks = []string{"duration_match", "black_frames", "loudness"}
 	}
 	results := render.RunChecks(ctx, mp4, render.ExpectedDuration(p), checks)
+	results = append(results, render.PerceivedEditChecks(p)...)
 	fmt.Print(render.Summarize(results))
 	for _, r := range results {
 		if !r.Pass {
@@ -326,6 +327,9 @@ func generatePlan(ctx context.Context, f *facts.Facts, pp plan.Params, doctrine 
 	p, err := plan.Baseline(f, pp)
 	if err != nil {
 		return nil, err
+	}
+	if plan.EnsureMusic(p, plan.FirstMusicTrack(os.Getenv("MUSIC_DIR"))) {
+		fmt.Println("      music: defaulted from local library")
 	}
 	fmt.Println("      planner: baseline")
 	return p, nil
