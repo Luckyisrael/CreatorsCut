@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -110,7 +111,7 @@ func (c *LLMConfig) planBrief(ctx context.Context, factsJSON []byte, p Params, d
 		var out briefOutline
 		if err := json.Unmarshal([]byte(extractJSONObject(raw)), &out); err != nil {
 			lastErr = fmt.Errorf("plan: parse brief: %w", err)
-		} else if err := validateOutline(&out); err != nil {
+		} else if err := validateOutline(sanitizeOutline(&out)); err != nil {
 			lastErr = err
 		} else {
 			return &out, nil
@@ -153,6 +154,32 @@ func (c *LLMConfig) planChapter(ctx context.Context, f *facts.Facts, p Params, d
 		prompt += "\n\nPrevious output was invalid: " + lastErr.Error() + "\nReturn ONLY corrected JSON for this chapter."
 	}
 	return nil, fmt.Errorf("plan: chapter %d failed after retries: %w", idx+1, lastErr)
+}
+
+// sanitizeOutline repairs the flaws LLMs routinely produce in beat
+// lists — unsorted beats, small overlaps, inverted ranges — instead of
+// discarding the whole two-pass plan over them (live: New.mp4 brief
+// overlapped at beats[1] and fell back to the baseline planner).
+func sanitizeOutline(o *briefOutline) *briefOutline {
+	sort.SliceStable(o.Beats, func(i, j int) bool { return o.Beats[i].Start < o.Beats[j].Start })
+	kept := o.Beats[:0]
+	prevEnd := 0.0
+	for _, b := range o.Beats {
+		if b.End <= b.Start {
+			continue
+		}
+		if b.Start < prevEnd {
+			b.Start = prevEnd
+		}
+		if b.End <= b.Start {
+			continue
+		}
+		b.ID = len(kept)
+		kept = append(kept, b)
+		prevEnd = b.End
+	}
+	o.Beats = kept
+	return o
 }
 
 func validateOutline(o *briefOutline) error {
