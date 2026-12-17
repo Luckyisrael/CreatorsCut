@@ -77,3 +77,27 @@ func repoRoot() string {
 		dir = parent
 	}
 }
+
+// DoctrineForPass loads the runtime doctrine bundle for one planner
+// pass: "brief" (pass 1: intent + beat outline) or "scenes" (pass 2:
+// talking-head rules + scene-writing doctrine). Unknown passes fall
+// back to the default bundle.
+func DoctrineForPass(pass string) string {
+	var paths string
+	switch pass {
+	case "brief":
+		paths = "skills/ours/director-brief/SKILL.md"
+	case "scenes":
+		paths = "skills/ours/talking-head-reel/SKILL.md,skills/ours/director-scenes/SKILL.md"
+	default:
+		return DoctrineFromEnv()
+	}
+	var parts []string
+	for _, p := range strings.Split(paths, ",") {
+		p = strings.TrimSpace(p)
+		if b, err := os.ReadFile(resolvePath(p)); err == nil {
+			parts = append(parts, string(b))
+		}
+	}
+	return strings.Join(parts, "\n\n---\n\n")
+}

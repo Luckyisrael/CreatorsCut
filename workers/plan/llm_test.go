@@ -227,3 +227,34 @@ func TestComputeProvenanceStable(t *testing.T) {
 		t.Fatal("facts hash did not change when facts changed")
 	}
 }
+
+// Two-pass flow: brief outline (2 beats -> 2 chapters by the 30s span
+// rule) then one fragment per chapter; overlays get output offsets
+// applied during assembly.
+func TestGenerateTwoPass(t *testing.T) {
+	outline := `{"brief":"warm teaching reel; open on claim; signature device: typed cards","signature_device":"typed","grade":"bright natural","brand_kit":"default","music":"bed-01","beats":[{"id":1,"start":0,"end":20,"intent":"hook","device":"footage"},{"id":2,"start":20,"end":40,"intent":"list","device":"card"}]}`
+	frag1 := `{"scenes":[{"kind":"footage","src":"x","in":0,"out":10,"speed":1,"layout":"full","audio":"voice_full","reason":"hook"}],"overlays":[{"at":1,"type":"lower_third","text":"HOOK","dur":1.5}]}`
+	frag2 := `{"scenes":[{"kind":"card","component":"list_card","text":"KEY","items":["one two"],"dur":3,"reason":"steps"}],"overlays":[{"at":0.5,"type":"lower_third","text":"LIST","dur":1.5}]}`
+	srv := anthropicServer(t, outline, frag1, frag2)
+	defer srv.Close()
+	cfg := &LLMConfig{BaseURL: srv.URL, APIKey: "k", Model: "m", Style: "anthropic"}
+	pp := testParams()
+	pp.Scenes = true
+	pp.TwoPass = true
+	p, err := cfg.GenerateTwoPass(context.Background(), testFacts(), pp, "brief doctrine", "scenes doctrine")
+	if err != nil {
+		t.Fatalf("two-pass: %v", err)
+	}
+	if p.Meta.Brief == "" {
+		t.Fatal("brief missing from assembled plan")
+	}
+	if len(p.Scenes) != 2 {
+		t.Fatalf("expected 2 assembled scenes, got %d (%+v)", len(p.Scenes), p.Scenes)
+	}
+	if len(p.Overlays) != 2 || p.Overlays[1].At != 10.5 {
+		t.Fatalf("overlay offset wrong: %+v", p.Overlays)
+	}
+	if p.Audio == nil || p.Audio.Music != "bed-01" {
+		t.Fatalf("music not carried from outline: %+v", p.Audio)
+	}
+}
