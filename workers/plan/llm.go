@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -22,18 +23,24 @@ type LLMConfig struct {
 	Model   string
 	Style   string // "anthropic" | "openai" (default anthropic)
 	Timeout time.Duration
+	// Temperature sent on every completion (0 = provider default via
+	// env in FromEnv; direct struct use sends 0 unless set).
+	Temperature float64
+	// MaxTokens caps completion length per model (0 = 32768 default).
+	MaxTokens int
 }
 
 // llmProfile presets provider endpoints/models so switching is one env var.
 type llmProfile struct {
-	baseURL string
-	keyEnv  string
-	model   string
+	baseURL   string
+	keyEnv    string
+	model     string
+	maxTokens int // per-model completion cap (0 = 32768 default below)
 }
 
 var llmProfiles = map[string]llmProfile{
 	"openrouter": {baseURL: "https://openrouter.ai/api", keyEnv: "OPENROUTER_API_KEY", model: "meta/muse-ember-1.1"},
-	"groq":       {baseURL: "https://api.groq.com/openai", keyEnv: "GROQ_API_KEY", model: "openai/gpt-oss-120b"},
+	"groq":       {baseURL: "https://api.groq.com/openai", keyEnv: "GROQ_API_KEY", model: "qwen/qwen3.8-27b", maxTokens: 16384},
 }
 
 // FromEnv resolves LLM config. LLM_PROFILE picks a preset; LLM_API_KEY,
@@ -56,12 +63,20 @@ func FromEnv() *LLMConfig {
 	if style == "" {
 		style = "openai" // both presets are chat-completions APIs
 	}
+	temp := 0.6
+	if v := os.Getenv("LLM_TEMPERATURE"); v != "" {
+		if f, err := strconv.ParseFloat(v, 64); err == nil {
+			temp = f
+		}
+	}
 	return &LLMConfig{
-		BaseURL: strings.TrimRight(base, "/"),
-		APIKey:  key,
-		Model:   model,
-		Style:   style,
-		Timeout: 240 * time.Second, // reasoning models + one TPM backoff retry
+		BaseURL:     strings.TrimRight(base, "/"),
+		APIKey:      key,
+		Model:       model,
+		Style:       style,
+		Timeout:     240 * time.Second, // reasoning models + one TPM backoff retry
+		Temperature: temp,
+		MaxTokens:   profile.maxTokens,
 	}
 }
 
@@ -449,8 +464,9 @@ func (c *LLMConfig) complete(ctx context.Context, prompt string) (string, error)
 	switch c.Style {
 	case "openai":
 		body, err = json.Marshal(map[string]any{
-			"model":      c.Model,
-			"max_tokens": 32768,
+			"model":       c.Model,
+			"max_tokens":  c.effectiveMaxTokens(),
+			"temperature": c.Temperature,
 			"messages": []map[string]string{
 				{"role": "user", "content": prompt},
 			},
@@ -466,9 +482,10 @@ func (c *LLMConfig) complete(ctx context.Context, prompt string) (string, error)
 		}
 	default: // anthropic
 		body, err = json.Marshal(map[string]any{
-			"model":      c.Model,
-			"max_tokens": 4096,
-			"messages":   []map[string]string{{"role": "user", "content": prompt}},
+			"model":       c.Model,
+			"max_tokens":  4096,
+			"temperature": c.Temperature,
+			"messages":    []map[string]string{{"role": "user", "content": prompt}},
 		})
 		if err != nil {
 			return "", err
@@ -577,4 +594,13 @@ func capIntervals(iv []facts.Interval, n int) []facts.Interval {
 		return iv[:n]
 	}
 	return iv
+}
+
+// effectiveMaxTokens resolves the completion cap: per-profile preset,
+// else the historical 32768 (long plans on long videos need it).
+func (c *LLMConfig) effectiveMaxTokens() int {
+	if c.MaxTokens > 0 {
+		return c.MaxTokens
+	}
+	return 32768
 }
