@@ -3,11 +3,13 @@ package render
 import (
 	"context"
 	"fmt"
+	"math"
 	"os/exec"
 	"regexp"
 	"strconv"
 	"strings"
 
+	"creatorscut/pkg/facts"
 	"creatorscut/pkg/ir"
 	"creatorscut/pkg/media"
 )
@@ -81,21 +83,18 @@ func checkBlackFrames(ctx context.Context, path string) CheckResult {
 
 func checkLoudness(ctx context.Context, path string) CheckResult {
 	cmd := exec.CommandContext(ctx, media.FFmpegBin(), "-hide_banner", "-i", path,
-		"-af", "volumedetect", "-f", "null", "-")
+		"-af", "loudnorm=I=-16:TP=-1.5:LRA=11:print_format=json", "-f", "null", "-")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return CheckResult{Name: "loudness", Pass: false, Detail: err.Error()}
 	}
-	m := reMeanVol.FindSubmatch(out)
+	m := regexp.MustCompile(`"input_i"\s*:\s*"(-?[\d.]+)"`).FindSubmatch(out)
 	if m == nil {
-		return CheckResult{Name: "loudness", Pass: false, Detail: "no mean_volume in output"}
+		return CheckResult{Name: "loudness", Pass: false, Detail: "no integrated loudness in output"}
 	}
 	v, _ := strconv.ParseFloat(string(m[1]), 64)
-	pass := v > -40 && v < -3
-	return CheckResult{
-		Name: "loudness", Pass: pass,
-		Detail: fmt.Sprintf("mean_volume %.1f dB", v),
-	}
+	return CheckResult{Name: "loudness", Pass: v > -24 && v < -12,
+		Detail: fmt.Sprintf("integrated %.1f LUFS (target -16)", v)}
 }
 
 // Summarize prints check results for CLI output.
@@ -111,58 +110,198 @@ func Summarize(results []CheckResult) string {
 	return b.String()
 }
 
-// PerceivedEditChecks are the plan-level quality gates: they judge the
-// plan's shape the way a viewer would — is the speaker present, does
-// anything change on screen, is there music? Mechanical extremes fail;
-// taste-level shares report as warnings via Detail.
-func PerceivedEditChecks(p *ir.Plan) []CheckResult {
-	if p == nil || len(p.Scenes) == 0 {
-		return []CheckResult{{Name: "perceived_edit", Pass: true, Detail: "segment plan (no scenes to judge)"}}
-	}
-	var total, faceless, longestFaceless, facelessRun, staticRun, longestStatic, designed float64
+// planStats is the shared computation behind PerceivedEditChecks and
+// PlanMetrics — the E-lite baseline numbers (education/0023).
+type planStats struct {
+	total           float64
+	faceless        float64
+	longestFaceless float64
+	longestStatic   float64
+	designed        float64
+	captionCoverage float64
+	cutsPerMin      float64
+	deviceMaxRun    int
+	collisions      int
+	music           bool
+}
+
+func computePlanStats(p *ir.Plan, f *facts.Facts) planStats {
+	st := planStats{music: p.Audio != nil && p.Audio.Music != ""}
+	var facelessRun, staticRun float64
+	prevKey := ""
+	run := 0
 	for _, s := range p.Scenes {
 		d := s.Duration()
-		total += d
-		if s.Kind == ir.SceneCard || s.Kind == ir.SceneImage {
-			faceless += d
+		st.total += d
+		switch s.Kind {
+		case ir.SceneCard, ir.SceneImage:
+			st.faceless += d
 			facelessRun += d
-			if facelessRun > longestFaceless {
-				longestFaceless = facelessRun
+			if facelessRun > st.longestFaceless {
+				st.longestFaceless = facelessRun
 			}
-		} else {
+		default:
 			facelessRun = 0
 		}
 		if s.Kind == ir.SceneCard || s.Kind == ir.SceneComposite || s.Kind == ir.SceneImage {
-			designed += d
+			st.designed += d
+		}
+		if s.Kind == ir.SceneFootage || s.Kind == ir.SceneComposite {
+			st.captionCoverage += d
 		}
 		if s.Kind == ir.SceneFootage && (s.Layout == "" || s.Layout == ir.LayoutFull) && s.Zoom <= 1 {
 			staticRun += d
-			if staticRun > longestStatic {
-				longestStatic = staticRun
+			if staticRun > st.longestStatic {
+				st.longestStatic = staticRun
 			}
 		} else {
 			staticRun = 0
 		}
+		key := s.Kind + "|" + ir.CanonicalComponent(s.Component) + "|" + s.Layout
+		if key == prevKey {
+			run++
+		} else {
+			prevKey, run = key, 1
+		}
+		if run > st.deviceMaxRun {
+			st.deviceMaxRun = run
+		}
 	}
-	music := p.Audio != nil && p.Audio.Music != ""
-	designedShare := 0.0
-	if total > 0 {
-		designedShare = designed / total
+	if st.total > 0 && len(p.Scenes) > 1 {
+		st.cutsPerMin = float64(len(p.Scenes)-1) / (st.total / 60)
 	}
-	denom := total
+	st.collisions = overlayFaceCollisions(p, f)
+	return st
+}
+
+// overlayFaceCollisions counts plan overlays whose assumed on-screen box
+// intersects the measured face box at that moment — the deterministic
+// version of "caption covering my mouth" (no vision model needed).
+func overlayFaceCollisions(p *ir.Plan, f *facts.Facts) int {
+	if f == nil || len(f.Face.Samples) == 0 {
+		return 0
+	}
+	type box struct{ x0, y0, x1, y1 float64 }
+	assumed := func(kind string) box {
+		if kind == ir.OverlayLowerThird {
+			return box{0.10, 0.56, 0.90, 0.64}
+		}
+		return box{0.08, 0.50, 0.92, 0.62}
+	}
+	starts := make([]float64, len(p.Scenes))
+	acc := 0.0
+	for i, s := range p.Scenes {
+		starts[i] = acc
+		acc += s.Duration()
+	}
+	collisions := 0
+	for _, ov := range p.Overlays {
+		if ov.Type != ir.OverlayLowerThird && ov.Type != ir.OverlayHeroText && ov.Type != ir.OverlayCallout {
+			continue
+		}
+		sz := -1
+		for i, s := range p.Scenes {
+			if ov.At >= starts[i] && ov.At < starts[i]+s.Duration() {
+				sz = i
+				break
+			}
+		}
+		if sz < 0 {
+			continue
+		}
+		sc := p.Scenes[sz]
+		sp := sc.Speed
+		if sp == 0 {
+			sp = 1
+		}
+		srcT := sc.In + (ov.At-starts[sz])*sp
+		var best *facts.FaceSample
+		bestD := 1e18
+		for i := range f.Face.Samples {
+			sm := &f.Face.Samples[i]
+			if sm.Confidence <= 0.5 {
+				continue
+			}
+			if d := math.Abs(sm.T - srcT); d < bestD {
+				best, bestD = sm, d
+			}
+		}
+		if best == nil {
+			continue
+		}
+		b := assumed(ov.Type)
+		fb := best.BBox
+		if b.x0 < fb.X+fb.W && b.x1 > fb.X && b.y0 < fb.Y+fb.H && b.y1 > fb.Y {
+			collisions++
+		}
+	}
+	return collisions
+}
+
+// PerceivedEditChecks are the plan-level quality gates: they judge the
+// plan's shape the way a viewer would — is the speaker present, does
+// anything change on screen, is there music? Mechanical extremes fail;
+// taste-level shares report via Detail.
+func PerceivedEditChecks(p *ir.Plan, f *facts.Facts) []CheckResult {
+	if p == nil || len(p.Scenes) == 0 {
+		return []CheckResult{{Name: "perceived_edit", Pass: true, Detail: "segment plan (no scenes to judge)"}}
+	}
+	st := computePlanStats(p, f)
+	denom := st.total
 	if denom == 0 {
 		denom = 0.001
 	}
-	return []CheckResult{
-		{Name: "faceless_share", Pass: total == 0 || faceless/total <= 0.40,
-			Detail: fmt.Sprintf("faceless %.0f%% of %.1fs", 100*faceless/denom, total)},
-		{Name: "faceless_stretch", Pass: longestFaceless <= 8,
-			Detail: fmt.Sprintf("longest faceless %.1fs (max 8s)", longestFaceless)},
-		{Name: "static_stretch", Pass: longestStatic <= 24,
-			Detail: fmt.Sprintf("longest static footage %.1fs (max 24s)", longestStatic)},
-		{Name: "designed_share", Pass: total < 15 || designedShare >= 0.15,
-			Detail: fmt.Sprintf("designed scenes %.0f%% of runtime", 100*designedShare)},
-		{Name: "music_present", Pass: music,
-			Detail: map[bool]string{true: "music bed set: " + p.Audio.Music, false: "no music bed in plan"}[music]},
+	musicDetail := "no music bed in plan"
+	if st.music {
+		musicDetail = "music bed set: " + p.Audio.Music
 	}
+	captionPass := f == nil || len(f.Transcript.Words) == 0 || st.captionCoverage/denom >= 0.5
+	return []CheckResult{
+		{Name: "faceless_share", Pass: st.total == 0 || st.faceless/st.total <= 0.40,
+			Detail: fmt.Sprintf("faceless %.0f%% of %.1fs", 100*st.faceless/denom, st.total)},
+		{Name: "faceless_stretch", Pass: st.longestFaceless <= 8,
+			Detail: fmt.Sprintf("longest faceless %.1fs (max 8s)", st.longestFaceless)},
+		{Name: "static_stretch", Pass: st.longestStatic <= 24,
+			Detail: fmt.Sprintf("longest static footage %.1fs (max 24s)", st.longestStatic)},
+		{Name: "designed_share", Pass: st.total < 15 || st.designed/denom >= 0.15,
+			Detail: fmt.Sprintf("designed scenes %.0f%% of runtime", 100*st.designed/denom)},
+		{Name: "device_repetition", Pass: st.deviceMaxRun < 4,
+			Detail: fmt.Sprintf("longest same-device run %d scenes (max 3)", st.deviceMaxRun)},
+		{Name: "overlay_face_collisions", Pass: st.collisions == 0,
+			Detail: fmt.Sprintf("%d overlay/face collisions", st.collisions)},
+		{Name: "caption_coverage", Pass: captionPass,
+			Detail: fmt.Sprintf("footage/composite %.0f%% of runtime", 100*st.captionCoverage/denom)},
+		{Name: "music_present", Pass: st.music, Detail: musicDetail},
+	}
+}
+
+// PlanMetrics returns the E-lite baseline numbers for a plan as plain
+// floats, persisted as plan-metrics.json next to qa.json.
+func PlanMetrics(p *ir.Plan, f *facts.Facts) map[string]float64 {
+	st := computePlanStats(p, f)
+	m := map[string]float64{
+		"duration_s":         st.total,
+		"faceless_share":     0,
+		"longest_faceless_s": st.longestFaceless,
+		"longest_static_s":   st.longestStatic,
+		"designed_share":     0,
+		"caption_coverage":   0,
+		"cuts_per_min":       st.cutsPerMin,
+		"device_max_run":     float64(st.deviceMaxRun),
+		"collisions":         float64(st.collisions),
+		"music_present":      0,
+	}
+	if st.total > 0 {
+		m["faceless_share"] = st.faceless / st.total
+		m["designed_share"] = st.designed / st.total
+		m["caption_coverage"] = st.captionCoverage / st.total
+	}
+	if st.music {
+		m["music_present"] = 1
+	}
+	if f != nil {
+		m["loudness_lufs"] = f.Audio.LUFS
+		m["words"] = float64(len(f.Transcript.Words))
+	}
+	return m
 }

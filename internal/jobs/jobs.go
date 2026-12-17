@@ -370,8 +370,9 @@ func (m *Manager) runRender(ctx context.Context, j *Job) {
 	for _, path := range rendered {
 		qaByFile[filepath.Base(path)] = render.RunChecks(ctx, path, expected, checks)
 	}
-	qaByFile["_plan"] = render.PerceivedEditChecks(&p)
+	qaByFile["_plan"] = render.PerceivedEditChecks(&p, &f)
 	writeArtifact(j.OutDir, "qa.json", qaByFile)
+	writeArtifact(j.OutDir, "plan-metrics.json", render.PlanMetrics(&p, &f))
 	m.setStatus(j, StatusDone, "done")
 }
 

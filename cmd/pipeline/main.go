@@ -291,7 +291,7 @@ func main() {
 		checks = []string{"duration_match", "black_frames", "loudness"}
 	}
 	results := render.RunChecks(ctx, mp4, render.ExpectedDuration(p), checks)
-	results = append(results, render.PerceivedEditChecks(p)...)
+	results = append(results, render.PerceivedEditChecks(p, f)...)
 	fmt.Print(render.Summarize(results))
 	for _, r := range results {
 		if !r.Pass {
