@@ -3,8 +3,11 @@ package plan
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -256,5 +259,32 @@ func TestGenerateTwoPass(t *testing.T) {
 	}
 	if p.Audio == nil || p.Audio.Music != "bed-01" {
 		t.Fatalf("music not carried from outline: %+v", p.Audio)
+	}
+}
+
+// The vision critic sends frames as image_url parts and parses
+// structured scene-keyed issues.
+func TestCritiqueParsesVisionIssues(t *testing.T) {
+	var sawImage bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		sawImage = strings.Contains(string(body), "image_url")
+		w.Write([]byte(`{"choices":[{"message":{"content":"{\"issues\":[{\"scene_id\":2,\"code\":\"face_covered\",\"message\":\"caption over mouth\"}]}"}}]}`))
+	}))
+	defer srv.Close()
+	cfg := &LLMConfig{BaseURL: srv.URL, APIKey: "k", Model: "m", Style: "openai", Temperature: 0.6, MaxTokens: 16384}
+	img := filepath.Join(t.TempDir(), "frame.png")
+	if err := os.WriteFile(img, []byte("fake-png-bytes"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	issues, err := cfg.Critique(context.Background(), "test brief", []string{img})
+	if err != nil {
+		t.Fatalf("critique: %v", err)
+	}
+	if !sawImage {
+		t.Fatal("request did not contain image_url parts")
+	}
+	if len(issues) != 1 || issues[0].SceneID != 2 || issues[0].Code != "face_covered" {
+		t.Fatalf("unexpected issues: %+v", issues)
 	}
 }

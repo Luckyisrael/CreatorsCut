@@ -37,6 +37,8 @@ const cardCSSRaw = `
 .mock-row{padding:3.5% 4%;border-radius:14px;background:#f3efe6;font-size:.30em;font-weight:600}
 .mock-hl{outline:4px solid __ACCENT__;outline-offset:2px}
 .composite-overlay .slam-wrap{justify-content:flex-end;padding-bottom:14%}
+.composite-overlay .stat-num{background:rgba(10,10,10,.82);border-radius:.25em;padding:.04em .22em}
+.composite-overlay .stat-label{background:rgba(10,10,10,.82);border-radius:.4em;padding:.15em .5em}
 `
 
 func cardCSSFor(kit BrandKit) string { return kitCSS(cardCSSRaw, kit) }

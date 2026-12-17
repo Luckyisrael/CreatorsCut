@@ -4,6 +4,8 @@ package jobs
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -263,7 +265,8 @@ func (m *Manager) Run(ctx context.Context, j *Job) {
 	doctrine := plan.DoctrineFromEnv()
 	plannerName, provModel, provTemp := "baseline", "", 0.0
 	var p *ir.Plan
-	if cfg := plan.FromEnv(); cfg != nil {
+	cfg := plan.FromEnv()
+	if cfg != nil {
 		var lp *ir.Plan
 		var err error
 		if pp.TwoPass {
@@ -293,6 +296,9 @@ func (m *Manager) Run(ctx context.Context, j *Job) {
 	}
 	writeArtifact(j.OutDir, "plan-meta.json", prov)
 
+	if os.Getenv("CREATORSCUT_CRITIC") == "1" && cfg != nil {
+		m.critiqueRevision(ctx, j, &p, f, pp, doctrine, io.Mezzanine)
+	}
 	m.setStatus(j, StatusAwaitingApproval, "awaiting_approval")
 }
 
@@ -345,14 +351,28 @@ func (m *Manager) runRender(ctx context.Context, j *Job) {
 				opts.VoiceOver = filepath.Join(j.WorkDir, "voice", "vo.wav")
 			}
 		}
+		planBytes, _ := os.ReadFile(filepath.Join(j.OutDir, "plan.json"))
+		cacheKey := renderCacheKey(planBytes, mezz, m.quality(), os.Getenv("BRAND_KITS_DIR"))
+		cacheDir := filepath.Join(m.RootDir, "cache")
 		for _, o := range p.Meta.Outputs {
 			dst := filepath.Join(j.OutDir, "render-"+strings.ReplaceAll(o.Aspect, ":", "x")+".mp4")
 			if len(p.Meta.Outputs) == 1 {
 				dst = filepath.Join(j.OutDir, "preview.mp4")
 			}
+			cachePath := filepath.Join(cacheDir, "render-"+cacheKey+"-"+strings.ReplaceAll(o.Aspect, ":", "x")+".mp4")
+			if _, err := os.Stat(cachePath); err == nil {
+				if err := copyFile(cachePath, dst); err == nil {
+					fmt.Fprintf(os.Stderr, "[jobs] %s render cache hit (%s)\n", cacheKey, o.Aspect)
+					rendered = append(rendered, dst)
+					continue
+				}
+			}
 			if err := composition.Render(ctx, mezz, &p, o, dst, opts.WorkDir, opts); err != nil {
 				m.fail(j, fmt.Errorf("composition render: %w", err))
 				return
+			}
+			if err := os.MkdirAll(cacheDir, 0o755); err == nil {
+				_ = copyFile(dst, cachePath)
 			}
 			rendered = append(rendered, dst)
 		}
@@ -384,7 +404,11 @@ func (m *Manager) runRender(ctx context.Context, j *Job) {
 	}
 	qaByFile["_plan"] = render.PerceivedEditChecks(&p, &f)
 	writeArtifact(j.OutDir, "qa.json", qaByFile)
-	writeArtifact(j.OutDir, "plan-metrics.json", render.PlanMetrics(&p, &f))
+	metrics := render.PlanMetrics(&p, &f)
+	if prev := m.previousPlanScenes(j); prev != nil {
+		metrics["diversity_similarity_prev"] = render.DeviceSimilarity(prev, p.Scenes)
+	}
+	writeArtifact(j.OutDir, "plan-metrics.json", metrics)
 	m.setStatus(j, StatusDone, "done")
 }
 
@@ -460,4 +484,111 @@ func (m *Manager) sourceAllowed(path string) bool {
 		return false
 	}
 	return abs == root || strings.HasPrefix(abs, root+string(filepath.Separator))
+}
+
+// renderCacheKey identifies a rendered output by everything that can
+// change its pixels: plan bytes, source identity (path+size+mtime),
+// quality tier, and brand-kit dir. Identical re-renders are free.
+func renderCacheKey(planBytes []byte, src string, quality render.Quality, brandDir string) string {
+	h := sha256.New()
+	h.Write(planBytes)
+	if st, err := os.Stat(src); err == nil {
+		fmt.Fprintf(h, "|%s|%d|%d", src, st.Size(), st.ModTime().UnixNano())
+	}
+	fmt.Fprintf(h, "|%s|%s", quality, brandDir)
+	return hex.EncodeToString(h.Sum(nil))[:16]
+}
+
+// previousPlanScenes returns the scenes of the most recent other job
+// (by creation time), for the diversity-similarity metric.
+func (m *Manager) previousPlanScenes(cur *Job) []ir.Scene {
+	ids, err := m.Store.List("job")
+	if err != nil {
+		return nil
+	}
+	var best []ir.Scene
+	var bestAt time.Time
+	for _, id := range ids {
+		if id == cur.ID {
+			continue
+		}
+		oj, err := m.GetJob(id)
+		if err != nil {
+			continue
+		}
+		if oj.Status != StatusDone && oj.Status != StatusAwaitingApproval && oj.Status != StatusRendering {
+			continue
+		}
+		op, err := readPlan(oj.OutDir)
+		if err != nil {
+			continue
+		}
+		if oj.CreatedAt.After(bestAt) {
+			bestAt, best = oj.CreatedAt, op.Scenes
+		}
+	}
+	return best
+}
+
+// storyboardFramePaths lists cached storyboard PNGs evenly sampled to
+// at most max frames (scene order preserved).
+func storyboardFramePaths(outDir string, max int) []string {
+	entries, _ := os.ReadDir(filepath.Join(outDir, "story"))
+	var names []string
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), "scene-") && strings.HasSuffix(e.Name(), ".png") {
+			names = append(names, filepath.Join(outDir, "story", e.Name()))
+		}
+	}
+	if len(names) <= max {
+		return names
+	}
+	picked := make([]string, 0, max)
+	for i := 0; i < max; i++ {
+		picked = append(picked, names[i*len(names)/max])
+	}
+	return picked
+}
+
+// critiqueRevision is the one capped vision-feedback pass: storyboard
+// frames + brief go to the critic model; any issues trigger exactly
+// one revision generation with the fixes appended to the doctrine.
+// Failures keep the original plan (critic is secondary, never a gate).
+func (m *Manager) critiqueRevision(ctx context.Context, j *Job, p **ir.Plan, f *facts.Facts, pp plan.Params, doctrine, mezz string) {
+	cfg := plan.FromEnv()
+	if cfg == nil {
+		return
+	}
+	if err := m.ensureStoryboards(j, *p, mezz, f.Transcript.Words, f.Face.Samples); err != nil {
+		fmt.Fprintf(os.Stderr, "[jobs] %s critic storyboard failed (%v) — keeping plan\n", j.ID, err)
+		return
+	}
+	frames := storyboardFramePaths(j.OutDir, 3) // Qwen vision cap is 3 images/request
+	if len(frames) == 0 {
+		return
+	}
+	issues, err := cfg.Critique(ctx, (*p).Meta.Brief, frames)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "[jobs] %s critic failed (%v) — keeping plan\n", j.ID, err)
+		return
+	}
+	if len(issues) == 0 {
+		fmt.Fprintf(os.Stderr, "[jobs] %s critic: no issues\n", j.ID)
+		return
+	}
+	fmt.Fprintf(os.Stderr, "[jobs] %s critic found %d issue(s), revising once\n", j.ID, len(issues))
+	aug := doctrine + "\n\nCRITIQUE FIXES REQUIRED (address every issue, keep everything else):\n" + plan.DescribeIssues(issues)
+	lp, err := cfg.Generate(ctx, f, pp, aug)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "[jobs] %s critic revision failed (%v) — keeping plan\n", j.ID, err)
+		return
+	}
+	if err := lp.Validate(); err != nil {
+		fmt.Fprintf(os.Stderr, "[jobs] %s critic revision invalid (%v) — keeping plan\n", j.ID, err)
+		return
+	}
+	*p = lp
+	plan.EnsureMusic(*p, plan.FirstMusicTrack(os.Getenv("MUSIC_DIR")))
+	writeArtifact(j.OutDir, "plan.json", *p)
+	writeArtifact(j.OutDir, "plan-meta.json", plan.ComputeProvenance(f, pp, aug, cfg.Model, cfg.Temperature, "llm"))
 }
