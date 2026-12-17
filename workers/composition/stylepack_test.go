@@ -1,13 +1,19 @@
 package composition
 
 import (
+	"context"
+	"image"
+	_ "image/jpeg"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"creatorscut/pkg/facts"
 	"creatorscut/pkg/ir"
+	"creatorscut/pkg/media"
 )
 
 func TestLoadBrandKitDefaults(t *testing.T) {
@@ -206,4 +212,127 @@ func TestRegistryVarsEscapeBreakout(t *testing.T) {
 	if !strings.Contains(string(b), "\u0027") {
 		t.Fatalf("expected escaped quote in data-variable-values:\n%s", string(b))
 	}
+}
+
+// Generated projects must be byte-identical for identical inputs —
+// every timestamp, ordering, and formatting choice in the emitters is
+// part of the determinism contract (no wall-clock, no map iteration
+// leaking into output order).
+func TestBuildProjectDeterministicHTML(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "footage.mp4")
+	if err := os.WriteFile(src, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mk := func() *ir.Plan {
+		return &ir.Plan{
+			Meta: ir.Meta{Type: "talking_head_reel", Version: 2,
+				Outputs: []ir.Output{{Aspect: "9:16", Width: 1080, Height: 1920}}},
+			Scenes: []ir.Scene{
+				{Kind: ir.SceneFootage, Src: "x.mp4", In: 0, Out: 3, Layout: ir.LayoutFull},
+				{Kind: ir.SceneCard, Component: "typed_card", Text: "deterministic output every time", Dur: 2},
+			},
+		}
+	}
+	var first map[string][]byte
+	for i := 0; i < 2; i++ {
+		dir := filepath.Join(t.TempDir(), "proj")
+		if _, err := BuildProject(dir, mk(), src, ir.Output{Aspect: "9:16", Width: 1080, Height: 1920}, "", "", DefaultBrandKit, nil); err != nil {
+			t.Fatal(err)
+		}
+		cur := map[string][]byte{}
+		for _, name := range []string{"index.html", "compositions/scene-00.html", "compositions/scene-01.html"} {
+			b, err := os.ReadFile(filepath.Join(dir, name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			cur[name] = b
+		}
+		if first == nil {
+			first = cur
+			continue
+		}
+		for name, b := range cur {
+			if string(b) != string(first[name]) {
+				t.Errorf("%s differs between builds", name)
+			}
+		}
+	}
+}
+
+// TestDeterminismSmoke renders the same project twice and compares a
+// mid-scene frame pixel-wise (mean abs diff < 2.0). Gated behind
+// CC_SMOKE=1: two headless-Chrome renders take minutes.
+func TestDeterminismSmoke(t *testing.T) {
+	if os.Getenv("CC_SMOKE") != "1" {
+		t.Skip("set CC_SMOKE=1")
+	}
+	root := repoRoot()
+	if root == "" {
+		t.Skip("repo root not found")
+	}
+	src := filepath.Join(root, "testdata", "test_talking_head.mp4")
+	frames := make([]string, 2)
+	for i := 0; i < 2; i++ {
+		dir := t.TempDir()
+		p := &ir.Plan{
+			Meta: ir.Meta{Type: "talking_head_reel", Version: 2,
+				Outputs: []ir.Output{{Aspect: "9:16", Width: 1080, Height: 1920}}},
+			Scenes: []ir.Scene{
+				{Kind: ir.SceneFootage, Src: "x.mp4", In: 0, Out: 3, Layout: ir.LayoutFull},
+				{Kind: ir.SceneCard, Component: "text_card", Text: "HELLO", Dur: 2},
+			},
+		}
+		proj, err := BuildProject(filepath.Join(dir, "proj"), p, src,
+			ir.Output{Aspect: "9:16", Width: 1080, Height: 1920}, "", "", DefaultBrandKit, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := filepath.Join(dir, "out.mp4")
+		if err := RunHyperFrames(context.Background(), proj.Dir, out, RenderOpts{Timeout: 10 * time.Minute}); err != nil {
+			t.Fatalf("render %d: %v", i, err)
+		}
+		jpg := filepath.Join(dir, "frame.jpg")
+		cmd := exec.Command(media.FFmpegBin(), "-y", "-v", "error", "-ss", "1", "-i", out, "-frames:v", "1", jpg)
+		if b, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("extract frame: %v\n%s", err, b)
+		}
+		frames[i] = jpg
+	}
+	decode := func(path string) image.Image {
+		f, err := os.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		img, _, err := image.Decode(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return img
+	}
+	a, b := decode(frames[0]), decode(frames[1])
+	bounds := a.Bounds()
+	if bounds != b.Bounds() {
+		t.Fatalf("frame bounds differ: %v vs %v", bounds, b.Bounds())
+	}
+	var sum uint64
+	var n uint64
+	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
+		for x := bounds.Min.X; x < bounds.Max.X; x++ {
+			r1, g1, b1, _ := a.At(x, y).RGBA()
+			r2, g2, b2, _ := b.At(x, y).RGBA()
+			sum += uint64(absDiff(int(r1>>8), int(r2>>8)) + absDiff(int(g1>>8), int(g2>>8)) + absDiff(int(b1>>8), int(b2>>8)))
+			n += 3
+		}
+	}
+	if mean := float64(sum) / float64(n); mean > 2.0 {
+		t.Fatalf("mean abs pixel diff %.3f exceeds 2.0 — renders are not deterministic", mean)
+	}
+}
+
+func absDiff(a, b int) int {
+	if a > b {
+		return a - b
+	}
+	return b - a
 }
