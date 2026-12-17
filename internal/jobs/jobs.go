@@ -257,10 +257,13 @@ func (m *Manager) Run(ctx context.Context, j *Job) {
 		MusicTrack:       plan.FirstMusicTrack(os.Getenv("MUSIC_DIR")),
 		RegistryManifest: composition.RegistryCatalogText(),
 		BrandKitManifest: composition.BrandKitCatalogText()}
+	doctrine := plan.DoctrineFromEnv()
+	plannerName, provModel, provTemp := "baseline", "", 0.0
 	var p *ir.Plan
 	if cfg := plan.FromEnv(); cfg != nil {
-		if lp, err := cfg.Generate(ctx, f, pp, plan.DoctrineFromEnv()); err == nil {
+		if lp, err := cfg.Generate(ctx, f, pp, doctrine); err == nil {
 			p = lp
+			plannerName, provModel, provTemp = "llm", cfg.Model, cfg.Temperature
 		}
 	}
 	if p == nil {
@@ -274,6 +277,7 @@ func (m *Manager) Run(ctx context.Context, j *Job) {
 		fmt.Fprintf(os.Stderr, "[jobs] %s music defaulted from local library\n", j.ID)
 	}
 	writeArtifact(j.OutDir, "plan.json", p)
+	writeArtifact(j.OutDir, "plan-meta.json", plan.ComputeProvenance(f, pp, doctrine, provModel, provTemp, plannerName))
 
 	m.setStatus(j, StatusAwaitingApproval, "awaiting_approval")
 }
@@ -285,12 +289,12 @@ func (m *Manager) runRender(ctx context.Context, j *Job) {
 			m.fail(j, fmt.Errorf("panic: %v", r))
 		}
 	}()
-	var p ir.Plan
-	var f facts.Facts
-	if err := readArtifact(j.OutDir, "plan.json", &p); err != nil {
+	p, err := readPlan(j.OutDir)
+	if err != nil {
 		m.fail(j, fmt.Errorf("load plan: %w", err))
 		return
 	}
+	var f facts.Facts
 	if err := readArtifact(j.OutDir, "facts.json", &f); err != nil {
 		m.fail(j, fmt.Errorf("load facts: %w", err))
 		return
@@ -373,6 +377,19 @@ func (m *Manager) quality() render.Quality {
 		return render.Preview
 	}
 	return m.Quality
+}
+
+// readPlan loads plan.json and migrates it to the current schema
+// version (stored plans can predate the scenes spine).
+func readPlan(dir string) (ir.Plan, error) {
+	var p ir.Plan
+	if err := readArtifact(dir, "plan.json", &p); err != nil {
+		return p, err
+	}
+	if err := p.Migrate(); err != nil {
+		return p, err
+	}
+	return p, nil
 }
 
 func writeArtifact(dir, name string, v any) {

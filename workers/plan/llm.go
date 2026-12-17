@@ -117,6 +117,9 @@ func (c *LLMConfig) Generate(ctx context.Context, f *facts.Facts, p Params, doct
 		}
 		plan, err := parsePlan(raw)
 		if err == nil {
+			err = plan.Migrate()
+		}
+		if err == nil {
 			err = plan.Validate()
 		}
 		if err == nil {

@@ -209,3 +209,21 @@ func TestFromEnvGroqQwenDefaults(t *testing.T) {
 		t.Fatalf("maxTokens = %d, want 16384 (qwen cap)", cfg.MaxTokens)
 	}
 }
+
+// Provenance hashes must be stable for identical inputs and change when
+// the facts change — that is what makes a stored plan reproducible.
+func TestComputeProvenanceStable(t *testing.T) {
+	f := testFacts()
+	pp := testParams()
+	pp.Scenes = true
+	a := ComputeProvenance(f, pp, "doctrine", "m", 0.6, "llm")
+	b := ComputeProvenance(f, pp, "doctrine", "m", 0.6, "llm")
+	if a.PromptSHA256 != b.PromptSHA256 || a.FactsSHA256 != b.FactsSHA256 {
+		t.Fatalf("hashesunstable:\n%+v\n%+v", a, b)
+	}
+	f.Transcript.Words[0].Text = "changed"
+	c := ComputeProvenance(f, pp, "doctrine", "m", 0.6, "llm")
+	if c.FactsSHA256 == a.FactsSHA256 {
+		t.Fatal("facts hash did not change when facts changed")
+	}
+}

@@ -148,10 +148,13 @@ func (m *Manager) runPromo(ctx context.Context, j *Job) {
 		RegistryManifest: composition.RegistryCatalogText(),
 		BrandKitManifest: composition.BrandKitCatalogText(),
 	}
+	doctrine := plan.DoctrineFromEnv()
+	plannerName, provModel, provTemp := "baseline", "", 0.0
 	var p *ir.Plan
 	if cfg := plan.FromEnv(); cfg != nil {
-		if lp, err := cfg.Generate(ctx, f, pp, plan.DoctrineFromEnv()); err == nil {
+		if lp, err := cfg.Generate(ctx, f, pp, doctrine); err == nil {
 			p = lp
+			plannerName, provModel, provTemp = "llm", cfg.Model, cfg.Temperature
 		} else {
 			log.Printf("[jobs] promo planner llm failed (%v) — baseline", err)
 		}
@@ -167,6 +170,7 @@ func (m *Manager) runPromo(ctx context.Context, j *Job) {
 		fmt.Fprintf(os.Stderr, "[jobs] %s music defaulted from local library\n", j.ID)
 	}
 	writeArtifact(j.OutDir, "plan.json", p)
+	writeArtifact(j.OutDir, "plan-meta.json", plan.ComputeProvenance(f, pp, doctrine, provModel, provTemp, plannerName))
 
 	m.setStatus(j, StatusAwaitingApproval, "awaiting_approval")
 }

@@ -176,3 +176,41 @@ func TestPerceivedEditGuardrails(t *testing.T) {
 		}
 	}
 }
+
+// Stored v1 plans (segments only) migrate to the scenes spine on load.
+func TestMigrateV1ToV2(t *testing.T) {
+	p := validPlan()
+	p.Meta.Version = 1
+	p.Scenes = nil
+	p.Timeline = Timeline{Segments: []Segment{
+		{Src: "x.mp4", In: 1, Out: 4, Speed: 1.0, Reason: "voice"},
+	}}
+	if err := p.Migrate(); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	if p.Meta.Version != PlanVersion {
+		t.Fatalf("version = %d, want %d", p.Meta.Version, PlanVersion)
+	}
+	if len(p.Scenes) != 1 || p.Scenes[0].Kind != SceneFootage || p.Scenes[0].In != 1 || p.Scenes[0].Out != 4 {
+		t.Fatalf("migrated scenes wrong: %+v", p.Scenes)
+	}
+	if err := p.Validate(); err != nil {
+		t.Fatalf("migrated plan invalid: %v", err)
+	}
+}
+
+func TestMigrateV2NoopAndFutureRejected(t *testing.T) {
+	p := validPlan()
+	p.Meta.Version = PlanVersion
+	before := len(p.Timeline.Segments)
+	if err := p.Migrate(); err != nil {
+		t.Fatalf("v2 migrate: %v", err)
+	}
+	if len(p.Timeline.Segments) != before {
+		t.Fatal("v2 plan was mutated")
+	}
+	p.Meta.Version = 99
+	if err := p.Migrate(); err == nil {
+		t.Fatal("future version should be rejected")
+	}
+}
