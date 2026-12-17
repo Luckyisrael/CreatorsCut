@@ -93,8 +93,8 @@ func TestScenePlans(t *testing.T) {
 	if err := p.Validate(); err != nil {
 		t.Fatalf("valid scene plan rejected: %v", err)
 	}
-	if got := p.FootageSegments(); len(got) != 1 {
-		t.Fatalf("expected 1 footage segment, got %d", len(got))
+	if got := p.FootageSegments(); len(got) != 2 {
+		t.Fatalf("expected 2 footage segments (footage+composite), got %d", len(got))
 	}
 
 	bad := []struct {
@@ -123,9 +123,56 @@ func TestScenePlans(t *testing.T) {
 func TestRegistrySceneWithParamsPasses(t *testing.T) {
 	q := validPlan()
 	q.Timeline = Timeline{}
-	q.Scenes = []Scene{{Kind: SceneCard, Component: "social-proof-card", Dur: 2,
-		Params: map[string]any{"title": "Real content"}}}
+	q.Scenes = []Scene{
+		{Kind: SceneFootage, Src: "x.mp4", In: 0, Out: 6},
+		{Kind: SceneCard, Component: "social-proof-card", Dur: 2,
+			Params: map[string]any{"title": "Real content"}},
+	}
 	if err := q.Validate(); err != nil {
 		t.Fatalf("expected registry scene with params to pass, got %v", err)
+	}
+}
+
+// Perceived-edit guardrails: faceless share/stretch and static stretches
+// are the objective extremes a directed plan must never ship.
+func TestPerceivedEditGuardrails(t *testing.T) {
+	mk := func(scenes []Scene) Plan {
+		p := validPlan()
+		p.Timeline = Timeline{}
+		p.Scenes = scenes
+		return p
+	}
+	footage := func(in, out float64) Scene {
+		return Scene{Kind: SceneFootage, Src: "x.mp4", In: in, Out: out}
+	}
+	card := func(dur float64) Scene {
+		return Scene{Kind: SceneCard, Component: "text_card", Text: "T", Dur: dur}
+	}
+	cases := []struct {
+		name    string
+		plan    Plan
+		wantErr bool
+	}{
+		{"faceless share", mk([]Scene{footage(0, 10), card(10)}), true},
+		{"faceless stretch", mk([]Scene{footage(0, 30), card(9), footage(39, 45)}), true},
+		{"static stretch", mk([]Scene{footage(0, 30)}), true},
+		{"valid mix", mk([]Scene{footage(0, 4), card(3), footage(7, 11)}), false},
+		{"zoom breaks static", mk([]Scene{{Kind: SceneFootage, Src: "x.mp4", In: 0, Out: 20, Zoom: 1.4}}), false},
+		{"too many full cards", mk([]Scene{
+			footage(0, 4), card(2), footage(6, 10), card(2),
+			footage(12, 16), card(2), footage(18, 22), card(2),
+			footage(24, 28), card(2), footage(30, 34), card(2),
+		}), true},
+		{"zoom out of range", mk([]Scene{{Kind: SceneFootage, Src: "x.mp4", In: 0, Out: 4, Zoom: 0.5}}), true},
+	}
+	for _, tc := range cases {
+		p := tc.plan
+		err := p.Validate()
+		if tc.wantErr && err == nil {
+			t.Errorf("%s: expected validation error, got nil", tc.name)
+		}
+		if !tc.wantErr && err != nil {
+			t.Errorf("%s: unexpected error: %v", tc.name, err)
+		}
 	}
 }

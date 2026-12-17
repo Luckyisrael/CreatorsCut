@@ -14,13 +14,14 @@ import (
 
 // Params controls baseline planning decisions.
 type Params struct {
-	SrcKey    string   // artifact key for the mezzanine
-	Aspect    string   // "9:16" | "1:1" | "16:9" (used when Aspects empty)
-	Aspects   []string // multi-output; overrides Aspect when set
-	CaptionSt string   // caption style id, e.g. "terminal"
-	CaptionOn bool
-	MaxSegs   int  // safety cap on output segments
-	Scenes    bool // ask the LLM for the scenes spine (composition render)
+	SrcKey     string   // artifact key for the mezzanine
+	Aspect     string   // "9:16" | "1:1" | "16:9" (used when Aspects empty)
+	Aspects    []string // multi-output; overrides Aspect when set
+	CaptionSt  string   // caption style id, e.g. "terminal"
+	CaptionOn  bool
+	MusicTrack string // resolved local music bed id for audio.music ("" = none)
+	MaxSegs    int    // safety cap on output segments
+	Scenes     bool   // ask the LLM for the scenes spine (composition render)
 	// AssetsManifest is pre-rendered audio-asset text (AssetManifest) injected
 	// into the scene prompt so the planner picks real music/SFX names.
 	AssetsManifest string
@@ -79,7 +80,7 @@ func Baseline(f *facts.Facts, p Params) (*ir.Plan, error) {
 	plan := &ir.Plan{
 		Meta: ir.Meta{
 			Type:    "talking_head_reel",
-			Version: 1,
+			Version: 2,
 			Outputs: outputs,
 		},
 		Timeline: ir.Timeline{Segments: segs},
@@ -92,6 +93,10 @@ func Baseline(f *facts.Facts, p Params) (*ir.Plan, error) {
 			style = "clean"
 		}
 		plan.Captions = &ir.Captions{Style: style, Mode: "word_by_word"}
+	}
+	plan.Scenes = baselineScenes(f, segs)
+	if p.MusicTrack != "" {
+		plan.Audio.Music = p.MusicTrack
 	}
 	if ov := heroOverlay(f, segs); ov != nil {
 		plan.Overlays = []ir.Overlay{*ov}
@@ -318,6 +323,9 @@ func BaselinePromo(f *facts.Facts, p Params, images []string, script string) (*i
 		Audio:  &ir.Audio{VoiceCleanup: true},
 		QA:     []string{"duration_match", "black_frames", "loudness"},
 	}
+	if p.MusicTrack != "" {
+		plan.Audio.Music = p.MusicTrack
+	}
 	if err := plan.Validate(); err != nil {
 		return nil, fmt.Errorf("promo baseline failed validation: %w", err)
 	}
@@ -340,4 +348,39 @@ func truncate(s string, n int) string {
 		return s
 	}
 	return s[:n-1] + "…"
+}
+
+// baselineScenes converts picked voice segments into director scenes:
+// odd segments become caption-band composites (speaker stays visible,
+// first words ride as a band), even segments stay clean footage. This
+// is the deterministic floor — credible, not inspired.
+func baselineScenes(f *facts.Facts, segs []ir.Segment) []ir.Scene {
+	scenes := make([]ir.Scene, 0, len(segs))
+	for i, s := range segs {
+		if i%2 == 1 {
+			scenes = append(scenes, ir.Scene{
+				Kind: ir.SceneComposite, Src: s.Src, In: s.In, Out: s.Out, Speed: 1.0,
+				Component: "caption_band", Text: wordsInRange(f, s.In, s.Out, 6),
+				Dur: s.Out - s.In,
+				Audio: ir.AudioVoicePiP, Reason: "voice (caption band)",
+			})
+			continue
+		}
+		scenes = append(scenes, ir.Scene{
+			Kind: ir.SceneFootage, Src: s.Src, In: s.In, Out: s.Out, Speed: 1.0,
+			Layout: ir.LayoutFull, Audio: ir.AudioVoiceFull, Reason: "voice",
+		})
+	}
+	return scenes
+}
+
+// wordsInRange joins the first n transcript words overlapping [in,out].
+func wordsInRange(f *facts.Facts, in, out float64, n int) string {
+	var parts []string
+	for _, w := range f.Transcript.Words {
+		if w.Start >= in && w.End <= out+0.01 && len(parts) < n {
+			parts = append(parts, w.Text)
+		}
+	}
+	return strings.Join(parts, " ")
 }

@@ -9,6 +9,7 @@ type Facts struct {
 	Voice      []Interval `json:"voice"`
 	Silences   []Interval `json:"silences"`
 	Takes      []Take     `json:"takes"`
+	Fillers    []Interval `json:"fillers,omitempty"` // um/uh word intervals — planner cuts around these
 	Face       FaceTrack  `json:"face"`
 	Scenes     []SceneSeg `json:"scenes"`
 	// HF measure augmentations (best-effort; absent when the CLI/env is

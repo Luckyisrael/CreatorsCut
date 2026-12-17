@@ -33,6 +33,9 @@ func (f *Facts) Validate() error {
 	if err := checkIntervals("silences", f.Silences, f.Meta.Duration); err != nil {
 		return err
 	}
+	if err := checkIntervals("fillers", f.Fillers, f.Meta.Duration); err != nil {
+		return err
+	}
 	for i, t := range f.Takes {
 		if t.Start < 0 || t.End <= t.Start {
 			return fmt.Errorf("takes[%d]: invalid range", i)

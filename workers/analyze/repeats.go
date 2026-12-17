@@ -103,3 +103,18 @@ func wordsToVoice(words []facts.Word) []facts.Interval {
 	}
 	return out
 }
+
+// detectFillers flags hesitation words so the planner can cut segment
+// ranges around them. Conservative set: only unambiguous fillers —
+// "like" and friends are speech, not noise, in most deliveries.
+func detectFillers(words []facts.Word) []facts.Interval {
+	fillers := map[string]bool{"um": true, "uh": true, "umm": true, "uhm": true, "uhh": true, "eh": true, "mm": true}
+	var out []facts.Interval
+	for _, w := range words {
+		t := strings.ToLower(strings.Trim(w.Text, ".,!?;:\""))
+		if fillers[t] && w.End > w.Start {
+			out = append(out, facts.Interval{Start: w.Start, End: w.End})
+		}
+	}
+	return out
+}

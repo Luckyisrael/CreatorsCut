@@ -61,6 +61,7 @@ func (s *Stage) Run(ctx context.Context, src string) (*facts.Facts, error) {
 		}
 		f.Voice = mergeIntervals(f.Voice, wordsToVoice(f.Transcript.Words))
 		f.Takes = detectTakes(f)
+		f.Fillers = detectFillers(f.Transcript.Words)
 	} else {
 		f.Meta.HasMotion = true
 	}

@@ -140,12 +140,13 @@ func (m *Manager) runPromo(ctx context.Context, j *Job) {
 	pp := plan.Params{
 		SrcKey: io.Mezzanine, Aspect: m.Aspect,
 		CaptionSt: m.CapStyle, CaptionOn: false, Scenes: true,
-		Promo:           true,
-		Script:          script,
-		AssetsManifest:  plan.AssetManifest(os.Getenv("MUSIC_DIR"), os.Getenv("SFX_DIR")),
-		ImageManifest:   plan.ImageManifest(assetDir),
-		RegistryManifest:  composition.RegistryCatalogText(),
-		BrandKitManifest:  composition.BrandKitCatalogText(),
+		Promo:            true,
+		Script:           script,
+		AssetsManifest:   plan.AssetManifest(os.Getenv("MUSIC_DIR"), os.Getenv("SFX_DIR")),
+		MusicTrack:       plan.FirstMusicTrack(os.Getenv("MUSIC_DIR")),
+		ImageManifest:    plan.ImageManifest(assetDir),
+		RegistryManifest: composition.RegistryCatalogText(),
+		BrandKitManifest: composition.BrandKitCatalogText(),
 	}
 	var p *ir.Plan
 	if cfg := plan.FromEnv(); cfg != nil {

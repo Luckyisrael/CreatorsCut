@@ -163,9 +163,10 @@ func main() {
 			SrcKey: io.Mezzanine, Aspect: *aspect,
 			CaptionSt: *capStyle, CaptionOn: *captions,
 			Scenes:           *planMode == "scenes",
-			AssetsManifest:    plan.AssetManifest(os.Getenv("MUSIC_DIR"), os.Getenv("SFX_DIR")),
-			RegistryManifest:  composition.RegistryCatalogText(),
-			BrandKitManifest:  composition.BrandKitCatalogText(),
+			AssetsManifest:   plan.AssetManifest(os.Getenv("MUSIC_DIR"), os.Getenv("SFX_DIR")),
+			MusicTrack:       plan.FirstMusicTrack(os.Getenv("MUSIC_DIR")),
+			RegistryManifest: composition.RegistryCatalogText(),
+			BrandKitManifest: composition.BrandKitCatalogText(),
 		}
 		if promoMode {
 			pp.Promo = true

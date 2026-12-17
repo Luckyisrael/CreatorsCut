@@ -61,7 +61,7 @@ func FromEnv() *LLMConfig {
 		APIKey:  key,
 		Model:   model,
 		Style:   style,
-		Timeout: 120 * time.Second,
+		Timeout: 240 * time.Second, // reasoning models + one TPM backoff retry
 	}
 }
 
@@ -166,11 +166,16 @@ func buildScenePrompt(factsJSON []byte, p Params, doctrine string) string {
 	b.WriteString(`You are the director-planner for CreatorsCut. Output ONLY a JSON Edit Plan — no prose, no markdown fences.
 
 Schema:
-{"meta":{"type":"talking_head_reel","version":2,"grade":"GRADE_INTENT","brand_kit":"KIT_ID","outputs":[{"aspect":"9:16","width":1080,"height":1920}]},
+{"meta":{"type":"talking_head_reel","version":2,"grade":"GRADE_INTENT","brand_kit":"KIT_ID","brief":"BRIEF","outputs":[{"aspect":"9:16","width":1080,"height":1920}]},
  "scenes":[SCENES],
  "audio":{"voice_cleanup":true}}
 
 meta.grade (optional): a color-grade intent applied to all footage — e.g. "warm cinematic", "moody teal", "bright natural", "film fade". Pick one that fits the content's mood; omit for no grade.
+meta.brief (required): one line naming this video's mood, opening strategy, and signature device (e.g. "warm teaching reel; open mid-sentence; signature device: typed thesis cards"). Choose a structure that fits THIS content — do not force every video into the same shape.
+Punch-ins: footage/composite scenes may set "zoom":1.15-1.6 with "focus":[x,y] (fractions; facts.face.center is the speaker's measured center) on emphasis beats (onsets, key words). Zoom is a directing choice, not decoration on every scene.
+Fillers: facts.fillers lists um/uh intervals — cut segment ranges AROUND them so they never sound.
+Music: set audio.music to a track from the available-audio manifest that fits the brief's mood; omit only when the manifest is empty.
+Face presence: while narration continues over a designed beat, prefer composite/pip so the speaker stays present; spend full-screen cards on climaxes. (Validator rejects faceless stretches over 8s, faceless share over 40%, and visually static footage over 24s.)
 meta.brand_kit (optional): a style pack id — sets the palette for every designed scene. Pick one whose ground/ink/accent fit the content's mood (dark+moody for serious, light+warm for friendly); omit for default.
 
 Scene kinds (scenes play IN ORDER on the output timeline):
@@ -189,7 +194,7 @@ caption_band is composite-only (footage + text strip). Unknown component names f
 
 Directing rules:
 - Total output ~30–90s. REQUIRED STRUCTURE: open on a 3–6s footage hook, then alternate — footage block (2–4 scenes) → card/composite → footage block → card → close on footage or end_card.
-- At least 25% of scenes MUST be kind card or composite; never more than 3 footage scenes in a row. A plan of only footage scenes is a failure.
+- At least 25% of scenes MUST be kind card or composite; never more than 3 footage scenes in a row. A plan of only footage scenes is a failure. HARD LIMIT: at most 5 scenes may be kind=card (validator rejects more) — convert extra designed beats to composite or pip/split layouts so the speaker stays present.
 - Cards must ADD information (a list, a quote, a framework, a stat) — never just repeat what the speaker said. Lift card text from transcript.chunks: real claims become list_card items, striking lines become quote_card, the thesis becomes text_card. List/steps items are complete phrases (2+ words) — never split one phrase into single-word items.
 - Sample the ENTIRE source timeline — transcript.chunks are time-anchored source seconds; pick the strongest moments spread across the whole video.
 - Drop retakes (facts.takes) and dead air (facts.silences) inside footage ranges; keep speech continuous — narration never stops for a card.
@@ -227,7 +232,7 @@ func buildPromoPrompt(factsJSON []byte, p Params, doctrine string) string {
 	b.WriteString(`You are the ad director for CreatorsCut promo videos. Output ONLY a JSON Edit Plan — no prose, no markdown fences.
 
 Schema:
-{"meta":{"type":"product_promo","version":2,"brand_kit":"KIT_ID","outputs":[{"aspect":"9:16","width":1080,"height":1920}]},
+{"meta":{"type":"product_promo","version":2,"brand_kit":"KIT_ID","brief":"BRIEF","outputs":[{"aspect":"9:16","width":1080,"height":1920}]},
  "scenes":[SCENES],
  "audio":{"voice_cleanup":true}}
 
@@ -252,6 +257,7 @@ Ad structure — this is a commercial, not a reel:
 - The script below is what the voiceover SPEAKS — card/image text should complement it, not repeat it verbatim.
 - meta.brand_kit: pick the pack whose palette fits the brand/product; omit for default.
 - Never invent facts: no fabricated numbers, metrics, or claims beyond the script and image list. Registry components require params with real script content — if you cannot fill one, skip it.
+- Set audio.music to a manifest track that fits the ad's energy; omit only when the manifest is empty.
 
 The script (voiceover):
 ` + p.Script + `
@@ -276,8 +282,8 @@ Facts:
 // and safe zones. Keeps everything needed for cut/style decisions.
 func compactFacts(f *facts.Facts) map[string]any {
 	env := f.Audio.Envelope
-	if step := len(env)/120 + 1; len(env) > 120 {
-		down := make([]float64, 0, 120)
+	if step := len(env)/60 + 1; len(env) > 60 {
+		down := make([]float64, 0, 60)
 		for i := 0; i < len(env); i += step {
 			down = append(down, env[i])
 		}
@@ -290,13 +296,15 @@ func compactFacts(f *facts.Facts) map[string]any {
 			"word_count": len(f.Transcript.Words),
 			"chunks":     transcriptChunks(f.Transcript.Words),
 		},
-		"voice":    f.Voice,
-		"silences": f.Silences,
+		"voice":    capIntervals(f.Voice, 40),
+		"silences": capIntervals(f.Silences, 40),
 		"takes":    compactTakes(f.Takes),
+		"fillers":  capIntervals(f.Fillers, 60),
 		"face": map[string]any{
 			"fps":          f.Face.FPS,
 			"sample_count": len(f.Face.Samples),
 			"coverage":     faceCoverage(f),
+			"center":       faceCenter(f),
 		},
 		"scenes": mergeScenes(f.Scenes),
 		"audio": map[string]any{
@@ -427,7 +435,7 @@ func parsePlan(raw string) (*ir.Plan, error) {
 func (c *LLMConfig) complete(ctx context.Context, prompt string) (string, error) {
 	timeout := c.Timeout
 	if timeout <= 0 {
-		timeout = 120 * time.Second
+		timeout = 240 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -474,19 +482,43 @@ func (c *LLMConfig) complete(ctx context.Context, prompt string) (string, error)
 		return "", fmt.Errorf("plan: build request: %w", err)
 	}
 
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("plan: LLM call: %w", err)
+	for attempt := 0; ; attempt++ {
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return "", fmt.Errorf("plan: LLM call: %w", err)
+		}
+		data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		resp.Body.Close()
+		if err != nil {
+			return "", fmt.Errorf("plan: read response: %w", err)
+		}
+		// Free-tier TPM is a rolling per-minute window: a 429/413 on the
+		// first attempt often clears after a short wait (the retry in
+		// Generate would otherwise burn the whole window instantly).
+		if (resp.StatusCode == 429 || resp.StatusCode == 413) && attempt == 0 {
+			select {
+			case <-ctx.Done():
+				return "", fmt.Errorf("plan: LLM HTTP %d: %.300s", resp.StatusCode, data)
+			case <-time.After(65 * time.Second):
+			}
+			req, err = http.NewRequestWithContext(ctx, "POST", req.URL.String(), bytes.NewReader(body))
+			if err != nil {
+				return "", fmt.Errorf("plan: build request: %w", err)
+			}
+			if c.Style == "openai" {
+				req.Header.Set("Authorization", "Bearer "+c.APIKey)
+			} else {
+				req.Header.Set("x-api-key", c.APIKey)
+				req.Header.Set("anthropic-version", "2023-06-01")
+			}
+			req.Header.Set("Content-Type", "application/json")
+			continue
+		}
+		if resp.StatusCode != 200 {
+			return "", fmt.Errorf("plan: LLM HTTP %d: %.300s", resp.StatusCode, data)
+		}
+		return extractText(data, c.Style)
 	}
-	defer resp.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil {
-		return "", fmt.Errorf("plan: read response: %w", err)
-	}
-	if resp.StatusCode != 200 {
-		return "", fmt.Errorf("plan: LLM HTTP %d: %.300s", resp.StatusCode, data)
-	}
-	return extractText(data, c.Style)
 }
 
 func extractText(data []byte, style string) (string, error) {
@@ -512,4 +544,34 @@ func extractText(data []byte, style string) (string, error) {
 		return "", fmt.Errorf("plan: bad anthropic response")
 	}
 	return r.Content[0].Text, nil
+}
+
+// faceCenter is the mean bbox center of confident face samples, or nil
+// when no face was measured. The planner uses it as the default zoom
+// focus and to judge caption placement.
+func faceCenter(f *facts.Facts) []float64 {
+	var sx, sy float64
+	var n int
+	for _, s := range f.Face.Samples {
+		if s.Confidence <= 0.5 {
+			continue
+		}
+		sx += s.BBox.X + s.BBox.W/2
+		sy += s.BBox.Y + s.BBox.H/2
+		n++
+	}
+	if n == 0 {
+		return nil
+	}
+	return []float64{sx / float64(n), sy / float64(n)}
+}
+
+// capIntervals bounds interval lists in the planner prompt — the LLM
+// needs the shape of speech/silence, not every sub-second interval on
+// long footage (free-tier TPM is a hard wall: 6.5k-token requests 429).
+func capIntervals(iv []facts.Interval, n int) []facts.Interval {
+	if len(iv) > n {
+		return iv[:n]
+	}
+	return iv
 }

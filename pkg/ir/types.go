@@ -19,7 +19,11 @@ type Meta struct {
 	// Grade is an optional color-grade intent for footage ("warm cinematic",
 	// "teal-orange-blockbuster", …) resolved via media-use into a
 	// data-color-grading payload. Empty = no grade.
-	Grade   string   `json:"grade,omitempty"`
+	Grade string `json:"grade,omitempty"`
+	// Brief is the director's one-line creative intent for THIS video
+	// (mood + opening strategy + signature device). Required by the
+	// scene prompt; validators don't score it — reviewers do.
+	Brief   string   `json:"brief,omitempty"`
 	Version int      `json:"version"`
 	Outputs []Output `json:"outputs"`
 }
