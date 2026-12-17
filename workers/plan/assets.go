@@ -113,6 +113,22 @@ func FirstMusicTrack(dir string) string {
 	return names[0]
 }
 
+// MusicDir resolves the music library: MUSIC_DIR env override, else
+// the vendored in-repo beds (assets/music), else "". A fresh deploy
+// with no env must still ship a bed — silent renders are a defect.
+func MusicDir() string {
+	if d := os.Getenv("MUSIC_DIR"); d != "" {
+		return d
+	}
+	if root := repoRoot(); root != "" {
+		d := filepath.Join(root, "assets", "music")
+		if _, err := os.Stat(d); err == nil {
+			return d
+		}
+	}
+	return ""
+}
+
 // EnsureMusic fills audio.music from the local library when the planner
 // left it empty. Returns true when it changed the plan. Music is a
 // default finish, not an optional garnish — a silent bed is a choice
