@@ -157,7 +157,7 @@ func computePlanStats(p *ir.Plan, f *facts.Facts) planStats {
 		} else {
 			staticRun = 0
 		}
-		key := s.Kind + "|" + ir.CanonicalComponent(s.Component) + "|" + s.Layout
+		key := deviceKey(s)
 		if key == prevKey {
 			run++
 		} else {
@@ -311,6 +311,42 @@ func PlanMetrics(p *ir.Plan, f *facts.Facts) map[string]float64 {
 		m["words"] = float64(len(f.Transcript.Words))
 	}
 	return m
+}
+
+// deviceKey identifies a scene's device for repetition/diversity
+// metrics: kind + canonical component + layout.
+func deviceKey(s ir.Scene) string {
+	return s.Kind + "|" + ir.CanonicalComponent(s.Component) + "|" + s.Layout
+}
+
+// DeviceSimilarity is the Jaccard similarity of consecutive-device
+// bigrams between two scene sequences (0 = unrelated, 1 = identical
+// device grammar). Reported as a diagnostic: legitimate similarity
+// between two talking-head lessons is fine; near-1.0 across very
+// different content means the planner has one house template.
+func DeviceSimilarity(a, b []ir.Scene) float64 {
+	grams := func(scenes []ir.Scene) map[string]bool {
+		m := map[string]bool{}
+		if len(scenes) == 1 {
+			m[deviceKey(scenes[0])] = true
+			return m
+		}
+		for i := 0; i+1 < len(scenes); i++ {
+			m[deviceKey(scenes[i])+"->"+deviceKey(scenes[i+1])] = true
+		}
+		return m
+	}
+	A, B := grams(a), grams(b)
+	if len(A) == 0 || len(B) == 0 {
+		return 0
+	}
+	inter := 0
+	for k := range A {
+		if B[k] {
+			inter++
+		}
+	}
+	return float64(inter) / float64(len(A)+len(B)-inter)
 }
 
 // dominantSceneType is the facts scene type covering the most source

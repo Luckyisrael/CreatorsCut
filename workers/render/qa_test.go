@@ -81,3 +81,25 @@ func TestPerceivedEditChecksCollisionsAndMetrics(t *testing.T) {
 		t.Errorf("unexpected metrics: %v", m)
 	}
 }
+
+func TestDeviceSimilarity(t *testing.T) {
+	a := []ir.Scene{
+		{Kind: ir.SceneFootage, Layout: ir.LayoutFull},
+		{Kind: ir.SceneCard, Component: "list_card"},
+		{Kind: ir.SceneFootage, Layout: ir.LayoutFull},
+	}
+	b := []ir.Scene{
+		{Kind: ir.SceneFootage, Layout: ir.LayoutFull},
+		{Kind: ir.SceneCard, Component: "quote_card"},
+		{Kind: ir.SceneFootage, Layout: ir.LayoutFull},
+	}
+	if got := DeviceSimilarity(a, a); got != 1 {
+		t.Fatalf("identical sequences: got %v want 1", got)
+	}
+	if got := DeviceSimilarity(a, b); got >= 0.5 {
+		t.Fatalf("different middle device: got %v want <0.5", got)
+	}
+	if got := DeviceSimilarity(nil, b); got != 0 {
+		t.Fatalf("empty sequence: got %v want 0", got)
+	}
+}

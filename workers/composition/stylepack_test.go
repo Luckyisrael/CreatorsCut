@@ -354,3 +354,29 @@ func TestCompositeSlamJustifiesLow(t *testing.T) {
 		t.Fatalf("composite kinetic slam not rendered over footage:\n%s", out[:min(len(out), 900)])
 	}
 }
+
+// Composite stat text rides over bright footage: accent-pink on raw
+// footage measured 1.26:1 and failed the HF contrast gate. Dark pills
+// behind stat text + the overlay scrim keep it ≥3:1.
+func TestCompositeStatPills(t *testing.T) {
+	s := ir.Scene{Kind: ir.SceneComposite, Component: "stat_card", Src: "x.mp4", In: 0, Out: 6, Dur: 6, Text: "AFRICA", Items: []string{"WHERE PRICE MATTERS"}}
+	out := sceneFile(s, "scene-00", 1080, 1920, "", DefaultBrandKit, nil, nil, nil)
+	for _, want := range []string{".composite-overlay .stat-num{background:rgba(10,10,10,.82)", ".composite-overlay .stat-label{background:rgba(10,10,10,.82)", ".composite-overlay{position:absolute;inset:0;background:rgba(8,8,12,.55)}"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("composite stat missing %q", want)
+		}
+	}
+}
+
+// Rail captions must not stack under a composite card's designed text.
+func TestCompositeCardHasNoRailCaptions(t *testing.T) {
+	w := []facts.Word{{Text: "hello", Start: 1, End: 2}}
+	comp := ir.Scene{Kind: ir.SceneComposite, Component: "stat_card", Src: "x.mp4", In: 0, Out: 6, Dur: 6}
+	if got := captionSpans(comp, w); len(got) != 0 {
+		t.Fatalf("composite stat_card captions: got %v want none", got)
+	}
+	foot := ir.Scene{Kind: ir.SceneFootage, Src: "x.mp4", In: 0, Out: 6, Dur: 6}
+	if got := captionSpans(foot, w); len(got) == 0 {
+		t.Fatal("footage scene lost its rail captions")
+	}
+}

@@ -69,13 +69,14 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden}
 .split-frame video{width:100%;height:100%;object-fit:cover}
 .split-panel{position:absolute;left:0;top:0;bottom:0;width:48%;background:__GROUND__;display:flex;align-items:center;justify-content:center;padding:6%}
 .caption-band{position:absolute;top:auto;left:8%;right:8%;bottom:12%;background:rgba(0,0,0,.55);border-radius:16px;padding:4% 5%;backdrop-filter:blur(6px)}
+.caption-band .card-title{color:#fff}
 .vidwrap{position:absolute;inset:0}
 .kw-label{position:absolute;left:10%;bottom:36%;background:rgba(10,10,10,.62);color:#fff;border-radius:14px;padding:.16em .4em;font-weight:800;font-size:.30em;text-transform:uppercase;letter-spacing:.05em;opacity:0}
 .kw-hero{position:absolute;left:8%;right:8%;top:56%;text-align:center;color:#fff;font-weight:900;font-size:.52em;text-transform:uppercase;letter-spacing:.02em;line-height:1.05;text-shadow:0 4px 24px rgba(0,0,0,.6);opacity:0}
 .kw-hero-pill{background:rgba(10,10,10,.55);border-radius:.3em;padding:.08em .35em;box-decoration-break:clone;-webkit-box-decoration-break:clone}
 .rail-cap{position:absolute;left:8%;right:8%;bottom:34%;text-align:center;opacity:0}
 .rail-cap span{background:rgba(10,10,10,.62);color:#fff;border-radius:999px;padding:.14em .45em;font-weight:700;font-size:.30em;line-height:1.35}
-.composite-overlay{position:absolute;inset:0}
+.composite-overlay{position:absolute;inset:0;background:rgba(8,8,12,.55)}
 `
 
 func baseCSSFor(kit BrandKit) string { return kitCSS(baseCSSRaw, kit) }
@@ -478,6 +479,13 @@ func captionsHTML(caps []overlaySpan, bottom float64) string {
 func captionSpans(s ir.Scene, words []facts.Word) []overlaySpan {
 	if s.Kind != ir.SceneFootage && s.Kind != ir.SceneComposite {
 		return nil
+	}
+	// Composite card scenes already carry designed text over the
+	// footage; rail captions would collide with it (frame-verified).
+	if s.Kind == ir.SceneComposite {
+		if comp := ir.CanonicalComponent(s.Component); comp != "" && comp != "caption_band" {
+			return nil
+		}
 	}
 	sp := speedOf(s)
 	if sp == 0 {

@@ -454,18 +454,9 @@ func parsePlan(raw string) (*ir.Plan, error) {
 }
 
 func (c *LLMConfig) complete(ctx context.Context, prompt string) (string, error) {
-	timeout := c.Timeout
-	if timeout <= 0 {
-		timeout = 240 * time.Second
-	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-
-	var req *http.Request
 	var body []byte
 	var err error
-	switch c.Style {
-	case "openai":
+	if c.Style == "openai" {
 		body, err = json.Marshal(map[string]any{
 			"model":       c.Model,
 			"max_tokens":  c.effectiveMaxTokens(),
@@ -474,38 +465,53 @@ func (c *LLMConfig) complete(ctx context.Context, prompt string) (string, error)
 				{"role": "user", "content": prompt},
 			},
 		})
-		if err != nil {
-			return "", err
-		}
-		req, err = http.NewRequestWithContext(ctx, "POST",
-			c.BaseURL+"/v1/chat/completions", bytes.NewReader(body))
-		if err == nil {
-			req.Header.Set("Authorization", "Bearer "+c.APIKey)
-			req.Header.Set("Content-Type", "application/json")
-		}
-	default: // anthropic
+	} else { // anthropic
 		body, err = json.Marshal(map[string]any{
 			"model":       c.Model,
 			"max_tokens":  4096,
 			"temperature": c.Temperature,
-			"messages":    []map[string]string{{"role": "user", "content": prompt}},
+			"messages":    []map[string]any{{"role": "user", "content": prompt}},
 		})
-		if err != nil {
-			return "", err
-		}
-		req, err = http.NewRequestWithContext(ctx, "POST",
-			c.BaseURL+"/v1/messages", bytes.NewReader(body))
-		if err == nil {
-			req.Header.Set("x-api-key", c.APIKey)
-			req.Header.Set("anthropic-version", "2023-06-01")
-			req.Header.Set("Content-Type", "application/json")
-		}
 	}
 	if err != nil {
 		return "", fmt.Errorf("plan: build request: %w", err)
 	}
+	return c.doChat(ctx, body)
+}
+
+// doChat POSTs a chat-completions body with one TPM backoff retry.
+func (c *LLMConfig) doChat(ctx context.Context, body []byte) (string, error) {
+	timeout := c.Timeout
+	if timeout <= 0 {
+		timeout = 240 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	path := "/v1/chat/completions"
+	if c.Style != "openai" {
+		path = "/v1/messages"
+	}
+	makeReq := func() (*http.Request, error) {
+		req, err := http.NewRequestWithContext(ctx, "POST", c.BaseURL+path, bytes.NewReader(body))
+		if err != nil {
+			return nil, err
+		}
+		if c.Style == "openai" {
+			req.Header.Set("Authorization", "Bearer "+c.APIKey)
+		} else {
+			req.Header.Set("x-api-key", c.APIKey)
+			req.Header.Set("anthropic-version", "2023-06-01")
+		}
+		req.Header.Set("Content-Type", "application/json")
+		return req, nil
+	}
 
 	for attempt := 0; ; attempt++ {
+		req, err := makeReq()
+		if err != nil {
+			return "", fmt.Errorf("plan: build request: %w", err)
+		}
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			return "", fmt.Errorf("plan: LLM call: %w", err)
@@ -524,17 +530,6 @@ func (c *LLMConfig) complete(ctx context.Context, prompt string) (string, error)
 				return "", fmt.Errorf("plan: LLM HTTP %d: %.300s", resp.StatusCode, data)
 			case <-time.After(65 * time.Second):
 			}
-			req, err = http.NewRequestWithContext(ctx, "POST", req.URL.String(), bytes.NewReader(body))
-			if err != nil {
-				return "", fmt.Errorf("plan: build request: %w", err)
-			}
-			if c.Style == "openai" {
-				req.Header.Set("Authorization", "Bearer "+c.APIKey)
-			} else {
-				req.Header.Set("x-api-key", c.APIKey)
-				req.Header.Set("anthropic-version", "2023-06-01")
-			}
-			req.Header.Set("Content-Type", "application/json")
 			continue
 		}
 		if resp.StatusCode != 200 {
