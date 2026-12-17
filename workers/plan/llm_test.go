@@ -137,3 +137,29 @@ func TestScenePromptRequiresPhraseListItems(t *testing.T) {
 		t.Fatal("promo prompt missing anti-fabrication rule")
 	}
 }
+
+// The deterministic floor now speaks scenes: alternating footage and
+// caption-band composites, so a fallback plan still looks directed.
+func TestBaselineEmitsScenes(t *testing.T) {
+	f := testFacts()
+	f.Voice = []facts.Interval{{Start: 0.4, End: 4.5}, {Start: 6.0, End: 9.5}}
+	f.Transcript.Words = append(f.Transcript.Words,
+		facts.Word{Text: "again", Start: 6.0, End: 6.4},
+		facts.Word{Text: "now", Start: 6.4, End: 6.8})
+	p, err := Baseline(f, testParams())
+	if err != nil {
+		t.Fatalf("baseline: %v", err)
+	}
+	if len(p.Scenes) == 0 {
+		t.Fatal("baseline emitted no scenes")
+	}
+	hasComposite := false
+	for _, s := range p.Scenes {
+		if s.Kind == ir.SceneComposite && s.Component == "caption_band" {
+			hasComposite = true
+		}
+	}
+	if !hasComposite {
+		t.Fatalf("baseline scenes missing caption_band composite: %+v", p.Scenes)
+	}
+}

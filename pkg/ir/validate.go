@@ -55,6 +55,9 @@ func (p *Plan) Validate() error {
 				return err
 			}
 		}
+		if err := p.perceivedEditGuardrails(); err != nil {
+			return err
+		}
 	}
 	if p.Captions != nil {
 		if p.Captions.Style == "" {

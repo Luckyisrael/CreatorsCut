@@ -99,3 +99,14 @@ func assetNames(dir string) []string {
 	}
 	return names
 }
+
+// FirstMusicTrack returns the first available music bed stem in dir, or
+// "" when the library is empty. The baseline planner uses it so the
+// fallback path still ships a music bed when one exists locally.
+func FirstMusicTrack(dir string) string {
+	names := assetNames(dir)
+	if len(names) == 0 {
+		return ""
+	}
+	return names[0]
+}

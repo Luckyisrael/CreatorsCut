@@ -41,6 +41,8 @@ type Scene struct {
 	In         float64        `json:"in,omitempty"`  // source seconds
 	Out        float64        `json:"out,omitempty"`
 	Speed      float64        `json:"speed,omitempty"`
+	Zoom       float64        `json:"zoom,omitempty"`      // punch-in scale, 1 = none (footage/composite)
+	Focus      []float64      `json:"focus,omitempty"`     // [x,y] fractions 0..1 the zoom centers on
 	Layout     string         `json:"layout,omitempty"`    // footage layouts above
 	Component  string         `json:"component,omitempty"` // card/composite component id
 	Text       string         `json:"text,omitempty"`
@@ -66,6 +68,9 @@ func (s *Scene) validate(i int) error {
 		}
 		if s.Speed < 0 {
 			return fmt.Errorf("scenes[%d]: speed must be >= 0", i)
+		}
+		if err := s.validateZoom(i); err != nil {
+			return err
 		}
 		if s.Layout != "" && !footageLayouts[s.Layout] {
 			return fmt.Errorf("scenes[%d]: unknown layout %q", i, s.Layout)
@@ -97,6 +102,9 @@ func (s *Scene) validate(i int) error {
 		if IsRegistryComponent(s.Component) && len(s.Params) == 0 {
 			return fmt.Errorf("scenes[%d]: registry component %q requires params with real content (demo content must never render)", i, s.Component)
 		}
+		if err := s.validateZoom(i); err != nil {
+			return err
+		}
 		if s.In < 0 || s.Out <= s.In {
 			return fmt.Errorf("scenes[%d]: composite requires valid footage range in=%v out=%v", i, s.In, s.Out)
 		}
@@ -104,17 +112,18 @@ func (s *Scene) validate(i int) error {
 	return nil
 }
 
-// FootageSegments flattens footage scenes into Segment form for the
-// ffmpeg footage path. Card/composite scenes are skipped — the composition
-// renderer owns those. Layout is ignored here; the footage path is the
-// preview/fallback tier.
+// FootageSegments flattens footage and composite scenes into Segment
+// form for the ffmpeg footage path (composite band text is dropped
+// there; durations are preserved). Card/image scenes are skipped — the
+// composition renderer owns those. Layout/zoom are ignored here; the
+// footage path is the preview/fallback tier.
 func (p *Plan) FootageSegments() []Segment {
 	if len(p.Scenes) == 0 {
 		return p.Timeline.Segments
 	}
 	var segs []Segment
 	for _, s := range p.Scenes {
-		if s.Kind == SceneFootage {
+		if s.Kind == SceneFootage || s.Kind == SceneComposite {
 			segs = append(segs, Segment{
 				Src: s.Src, In: s.In, Out: s.Out, Speed: s.Speed,
 				Transition: s.Transition, Reason: s.Reason,
@@ -157,4 +166,80 @@ func (p *Plan) Duration() float64 {
 		d += (s.Out - s.In) / sp
 	}
 	return d
+}
+
+func (s *Scene) validateZoom(i int) error {
+	if s.Zoom == 0 {
+		if len(s.Focus) != 0 {
+			return fmt.Errorf("scenes[%d]: focus requires zoom", i)
+		}
+		return nil
+	}
+	if s.Zoom < 1 || s.Zoom > 3 {
+		return fmt.Errorf("scenes[%d]: zoom %v out of range [1,3]", i, s.Zoom)
+	}
+	if len(s.Focus) != 0 && (len(s.Focus) != 2 || s.Focus[0] < 0 || s.Focus[0] > 1 || s.Focus[1] < 0 || s.Focus[1] > 1) {
+		return fmt.Errorf("scenes[%d]: focus must be [x,y] fractions in [0,1]", i)
+	}
+	return nil
+}
+
+// perceivedEditGuardrails are the objective extremes a directed plan must
+// never ship (they are guardrails, not quotas — inside them the director
+// is free): the speaker faceless too much or too long, or footage left
+// visually static for too long.
+func (p *Plan) perceivedEditGuardrails() error {
+	const (
+		maxFacelessShare   = 0.40
+		maxFacelessStretch = 8.0
+		maxStaticStretch   = 24.0
+	)
+	var total, faceless, longestFaceless, facelessRun, staticRun, longestStatic float64
+	for _, s := range p.Scenes {
+		d := s.Duration()
+		total += d
+		if s.Kind == SceneCard || s.Kind == SceneImage {
+			faceless += d
+			facelessRun += d
+			if facelessRun > longestFaceless {
+				longestFaceless = facelessRun
+			}
+		} else {
+			facelessRun = 0
+		}
+		if s.Kind == SceneFootage && (s.Layout == "" || s.Layout == LayoutFull) && s.Zoom <= 1 {
+			staticRun += d
+			if staticRun > longestStatic {
+				longestStatic = staticRun
+			}
+		} else {
+			staticRun = 0
+		}
+	}
+	if total <= 0 {
+		return nil
+	}
+	if faceless/total > maxFacelessShare {
+		return fmt.Errorf("plan: faceless scenes are %.0f%% of runtime (max 40%%) — keep the speaker present via composite/pip", 100*faceless/total)
+	}
+	if longestFaceless > maxFacelessStretch {
+		return fmt.Errorf("plan: faceless stretch %.1fs exceeds %.0fs — bring the speaker back sooner", longestFaceless, maxFacelessStretch)
+	}
+	if longestStatic > maxStaticStretch {
+		return fmt.Errorf("plan: visually static footage stretch %.1fs exceeds %.0fs — add a device (zoom, layout change, composite, card)", longestStatic, maxStaticStretch)
+	}
+	// Full-screen cards hide the speaker entirely; they are climax tools,
+	// not the default designed beat. More than five per plan means the
+	// planner is avoiding composites — reject so the retry converts some
+	// to composite/pip (speaker stays present).
+	cards := 0
+	for _, s := range p.Scenes {
+		if s.Kind == SceneCard {
+			cards++
+		}
+	}
+	if cards > 5 {
+		return fmt.Errorf("plan: %d full-screen card scenes (max 5) — convert supporting beats to composite/pip so the speaker stays present", cards)
+	}
+	return nil
 }
