@@ -288,3 +288,39 @@ func TestCritiqueParsesVisionIssues(t *testing.T) {
 		t.Fatalf("unexpected issues: %+v", issues)
 	}
 }
+
+// When every chapter fails range validation, GenerateTwoPass must fall
+// back to single-pass Generate — not error out to the baseline planner.
+func TestTwoPassFallsBackToSinglePass(t *testing.T) {
+	outline := `{"brief":"warm teaching reel","signature_device":"typed","beats":[{"id":0,"start":0,"end":20,"intent":"hook","device":"footage"}]}`
+	badChapter := `{"scenes":[{"kind":"footage","src":"x","in":500,"out":510,"speed":1,"layout":"full","audio":"voice_full","reason":"bad range"}]}`
+	var sawChapter bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		content := goodPlanJSON()
+		switch {
+		case strings.Contains(string(body), "directing chapter"):
+			sawChapter = true
+			content = badChapter
+		case strings.Contains(string(body), "brief doctrine"):
+			content = outline
+		}
+		b, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"message": map[string]any{"content": content}}}})
+		w.Write(b)
+	}))
+	defer srv.Close()
+	cfg := &LLMConfig{BaseURL: srv.URL, APIKey: "k", Model: "m", Style: "openai", Temperature: 0.6, MaxTokens: 16384}
+	pp := testParams()
+	pp.Scenes = true
+	pp.TwoPass = true
+	p, err := cfg.GenerateTwoPass(context.Background(), testFacts(), pp, "brief doctrine", "scenes doctrine")
+	if err != nil {
+		t.Fatalf("two-pass fallback: %v", err)
+	}
+	if !sawChapter {
+		t.Fatal("chapter pass never attempted")
+	}
+	if len(p.Scenes) == 0 {
+		t.Fatal("fallback plan has no scenes")
+	}
+}

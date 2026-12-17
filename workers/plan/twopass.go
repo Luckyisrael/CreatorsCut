@@ -45,7 +45,25 @@ type chapterFragment struct {
 
 // GenerateTwoPass runs brief → chapters → assembled plan. doctrineBrief
 // and doctrineScenes are the two runtime skill bundles.
+// GenerateTwoPass is the preferred directing path; when it fails
+// (chapter TPM exhaustion, guardrail breach at assembly) it falls
+// back to single-pass Generate rather than discarding directing
+// altogether — callers would otherwise land on the deterministic
+// baseline. Live: FreshTest assembly breached the faceless guardrail
+// at 8.1s and the whole plan was thrown away.
 func (c *LLMConfig) GenerateTwoPass(ctx context.Context, f *facts.Facts, p Params, doctrineBrief, doctrineScenes string) (*ir.Plan, error) {
+	plan, err := c.generateTwoPassStrict(ctx, f, p, doctrineBrief, doctrineScenes)
+	if err == nil {
+		return plan, nil
+	}
+	single, serr := c.Generate(ctx, f, p, doctrineScenes)
+	if serr != nil {
+		return nil, fmt.Errorf("%w (single-pass fallback also failed: %v)", err, serr)
+	}
+	return single, nil
+}
+
+func (c *LLMConfig) generateTwoPassStrict(ctx context.Context, f *facts.Facts, p Params, doctrineBrief, doctrineScenes string) (*ir.Plan, error) {
 	factsJSON, err := json.Marshal(compactFactsLite(f))
 	if err != nil {
 		return nil, fmt.Errorf("plan: marshal facts: %w", err)
