@@ -13,7 +13,7 @@ import (
 
 // HFVersion pins the HyperFrames CLI so projects render identically over
 // time. Bump deliberately, never float.
-const HFVersion = "0.10.21"
+const HFVersion = "0.10.46"
 
 // CLIEnv returns os.Environ with the ffmpeg/ffprobe directory prepended to
 // PATH — for child CLIs (hyperframes media-use/transcribe/beats) that shell
