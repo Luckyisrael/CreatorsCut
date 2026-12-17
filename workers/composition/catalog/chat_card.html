@@ -1,0 +1,1 @@
+<div class="chat-wrap">{{if .Title}}<div class="card-title" id="ch-title" style="font-size:{{.TS 0.55}}px;margin-bottom:4%">{{.Title}}</div>{{end}}{{range $i, $l := .Lines}}<div class="bub bub-{{$l.Role}}" id="ch-{{$i}}">{{$l.Text}}</div>{{end}}</div>

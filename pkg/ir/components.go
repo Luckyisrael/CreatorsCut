@@ -33,6 +33,16 @@ var SceneComponents = []SceneComponent{
 		Desc: "sentence types itself out word by word; text=the sentence, items[0]=optional sub"},
 	{Canonical: "caption_band", Aliases: []string{"caption", "lower_third_band"},
 		Desc: "composite only: footage + text strip near bottom; text=the line"},
+	{Canonical: "diagram_card", Aliases: []string{"diagram"},
+		Desc: "animated SVG diagram; params.icon=lamp_person|scissors|waveform|hourglass|chart|phone|check|person; text=title, items=labels"},
+	{Canonical: "chat_card", Aliases: []string{"chat", "chat_sim"},
+		Desc: "simulated chat bubbles; items prefixed u:/b: alternate sides; text=optional title"},
+	{Canonical: "kinetic_slam", Aliases: []string{"slam", "kinetic"},
+		Desc: "big words slam in one by one; text=the phrase"},
+	{Canonical: "compare_card", Aliases: []string{"compare", "comparison"},
+		Desc: "two footage panels side by side; params a_in/a_out/b_in/b_out/a_label/b_label"},
+	{Canonical: "mockup_card", Aliases: []string{"mockup", "ui_mock", "form_card"},
+		Desc: "phone-frame mock UI rows; params.highlight=row index to ring; text=title, items=rows"},
 }
 
 // RegistryComponents are vendored HyperFrames registry blocks mounted by

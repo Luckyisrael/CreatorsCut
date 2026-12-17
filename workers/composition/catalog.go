@@ -27,6 +27,20 @@ type cardData struct {
 	End    bool     // title/end card variant
 	Accent string
 	W      int
+	// diagram_card / chat_card / compare_card / mockup_card extras.
+	IconSVG   template.HTML
+	Lines     []chatLine
+	Highlight int
+	CmpDur    string
+	CmpAIn    string
+	CmpBIn    string
+	CmpALabel string
+	CmpBLabel string
+}
+
+type chatLine struct {
+	Role string // "user" | "bot"
+	Text string
 }
 
 func (d cardData) U(n int) int      { return d.W * n / 1000 }
@@ -88,9 +102,55 @@ func cardBody(s ir.Scene, durW, durH int, kit BrandKit) string {
 		Accent: kit.Accent,
 		W:      durW,
 	}
+	switch component {
+	case "diagram_card":
+		d.IconSVG = template.HTML(iconSVG(paramString(s.Params, "icon", "chart")))
+	case "chat_card":
+		d.Lines = parseChatLines(items)
+	case "mockup_card":
+		d.Highlight = int(paramFloat(s.Params, "highlight", -1))
+	case "compare_card":
+		d.CmpDur = fnum(sceneDur(s))
+		d.CmpAIn = fnum(paramFloat(s.Params, "a_in", s.In))
+		d.CmpBIn = fnum(paramFloat(s.Params, "b_in", s.In))
+		d.CmpALabel = paramString(s.Params, "a_label", "A")
+		d.CmpBLabel = paramString(s.Params, "b_label", "B")
+	}
 	var b bytes.Buffer
 	if err := tpl.Execute(&b, d); err != nil {
 		return fmt.Sprintf(`<div class="card-wrap"><div class="card-title">%s</div></div>`, title)
 	}
 	return b.String()
+}
+
+// paramString/paramFloat read typed values out of scene params (JSON
+// numbers decode as float64). Missing keys return the fallback.
+func paramString(m map[string]any, key, fallback string) string {
+	if v, ok := m[key].(string); ok && v != "" {
+		return v
+	}
+	return fallback
+}
+
+func paramFloat(m map[string]any, key string, fallback float64) float64 {
+	if v, ok := m[key].(float64); ok {
+		return v
+	}
+	return fallback
+}
+
+// parseChatLines splits items into chat bubbles: "u:" prefixes the user
+// side, "b:" (or no prefix) the other side.
+func parseChatLines(items []string) []chatLine {
+	lines := make([]chatLine, 0, len(items))
+	for _, it := range items {
+		role, text := "bot", it
+		if strings.HasPrefix(it, "u:") {
+			role, text = "user", strings.TrimSpace(strings.TrimPrefix(it, "u:"))
+		} else if strings.HasPrefix(it, "b:") {
+			text = strings.TrimSpace(strings.TrimPrefix(it, "b:"))
+		}
+		lines = append(lines, chatLine{Role: role, Text: text})
+	}
+	return lines
 }

@@ -361,7 +361,7 @@ func baselineScenes(f *facts.Facts, segs []ir.Segment) []ir.Scene {
 			scenes = append(scenes, ir.Scene{
 				Kind: ir.SceneComposite, Src: s.Src, In: s.In, Out: s.Out, Speed: 1.0,
 				Component: "caption_band", Text: wordsInRange(f, s.In, s.Out, 6),
-				Dur: s.Out - s.In,
+				Dur:   s.Out - s.In,
 				Audio: ir.AudioVoicePiP, Reason: "voice (caption band)",
 			})
 			continue
