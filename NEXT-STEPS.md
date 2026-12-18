@@ -56,8 +56,24 @@ revision on lab videos: revision must improve ≥1 metric without
 worsening the others.
 
 - [ ] Per lab video: plan → metrics → storyboard → critique →
-      revision (if issues) → metrics.
+      revision (if issues) → metrics. (Test measured 2026-12-18;
+      New/FreshTest blocked by Groq daily token cap, see below.)
 - [ ] Comparison table recorded here; gate verdict per video.
+- [x] Surgical revision replaces full regeneration (see verdict).
+      Implemented in `plan.ReviseScenes` + jobs wiring, mock-tested;
+      live re-measurement pending Groq quota reset.
+
+Partial results (2026-12-18): **Test measured — strict gate NOT met.**
+Critic found 3 issues (caption text_overflow, graphic/subtitle
+collision, dead frame); regeneration-based revision improved
+caption_coverage 0.78→1.00, faceless_share 0.22→0, longest_faceless
+1.9s→0, but worsened designed_share 0.58→0.35 and longest_static
+0→2.9s. Regenerating the whole plan reshuffles every metric — the fix
+is surgical revision (replace only flagged scenes, splice, validate),
+which preserves untouched scenes by construction. New/FreshTest
+measurement blocked: Groq org daily token cap (TPD 200k) exhausted
+during B1/B2 runs, reset ~36m after 01:19 WAT. Re-run the B2 harness
+per video after reset to complete the table.
 
 ## Fix C — Diversity metric becomes a QA warning (item 2, plan §4.4)
 
