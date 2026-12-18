@@ -406,7 +406,7 @@ func TestOverlayCaptionCollisionsSuppressed(t *testing.T) {
 // overlays must sit below the chin — not center-frame over the eyes.
 func TestFaceSafeTextPlacement(t *testing.T) {
 	bigFace := []facts.FaceSample{{T: 3, BBox: facts.BBox{X: 0.25, Y: 0.12, W: 0.5, H: 0.43}, Confidence: 0.9}}
-	comp := ir.Scene{Kind: ir.SceneComposite, Component: "diagram_card", Src: "x.mp4", In: 0, Out: 6, Dur: 6, Text: "PILLARS"}
+	comp := ir.Scene{Kind: ir.SceneComposite, Component: "diagram_card", Layout: ir.LayoutFull, Src: "x.mp4", In: 0, Out: 6, Dur: 6, Text: "PILLARS"}
 	out := sceneFile(comp, "scene-00", 1080, 1920, "", DefaultBrandKit, nil, bigFace, nil)
 	if !strings.Contains(out, "transform:translateY(2") {
 		t.Fatalf("composite text not shifted below big face:\n%s", out[:min(len(out), 900)])
