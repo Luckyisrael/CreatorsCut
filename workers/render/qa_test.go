@@ -64,12 +64,12 @@ func TestPerceivedEditChecksCollisionsAndMetrics(t *testing.T) {
 	f := &facts.Facts{
 		Meta: facts.Meta{Duration: 10, FPS: 30, Width: 720, Height: 1280, HasAudio: true},
 		Face: facts.FaceTrack{FPS: 2, Samples: []facts.FaceSample{
-			{T: 1, BBox: facts.BBox{X: 0.3, Y: 0.55, W: 0.4, H: 0.25}, Confidence: 0.9},
+			{T: 1, BBox: facts.BBox{X: 0.3, Y: 0.70, W: 0.4, H: 0.25}, Confidence: 0.9},
 		}},
 	}
 	got := PerceivedEditChecks(p, f)
-	if r, ok := checkByName(got, "overlay_face_collisions"); !ok || r.Pass {
-		t.Errorf("expected collision failure for low-face label, got %+v", got)
+	if r, ok := checkByName(got, "text_face_collisions"); !ok || r.Pass {
+		t.Errorf("expected collision failure for clamp-limited low-face label, got %+v", got)
 	}
 	m := PlanMetrics(p, f)
 	for _, k := range []string{"duration_s", "faceless_share", "cuts_per_min", "music_present", "collisions"} {
@@ -123,5 +123,27 @@ func TestDiversityCheckThreshold(t *testing.T) {
 		if got.Detail == "" {
 			t.Fatal("detail must explain the verdict for qa.json readers")
 		}
+	}
+}
+
+// Composite card text shifted by the same face geometry the renderer
+// uses: clears a big close face, still counts a full-frame face.
+func TestTextFaceCollisionsComposite(t *testing.T) {
+	p := planWith([]ir.Scene{
+		{Kind: ir.SceneFootage, Src: "x.mp4", In: 0, Out: 6},
+		{Kind: ir.SceneComposite, Component: "diagram_card", Src: "x.mp4", In: 6, Out: 12},
+	}, "bed-01")
+	mk := func(box facts.BBox) *facts.Facts {
+		return &facts.Facts{Face: facts.FaceTrack{Samples: []facts.FaceSample{
+			{T: 9, BBox: box, Confidence: 0.9},
+		}}}
+	}
+	bigFace := facts.BBox{X: 0.25, Y: 0.12, W: 0.5, H: 0.43} // chin 0.55: text shifts below
+	if got := textFaceCollisions(p, mk(bigFace)); got != 0 {
+		t.Fatalf("big-face composite collisions=%d want 0 (shifted clear)", got)
+	}
+	fullFace := facts.BBox{X: 0.05, Y: 0.02, W: 0.9, H: 0.96} // nowhere to shift
+	if got := textFaceCollisions(p, mk(fullFace)); got != 1 {
+		t.Fatalf("full-frame composite collisions=%d want 1", got)
 	}
 }

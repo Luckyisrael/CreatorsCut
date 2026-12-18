@@ -8,6 +8,32 @@ verification evidence exists (build/vet/test + live lab-footage run),
 per AGENTS.md. Item numbers refer to the reviewer list this file was
 created from.
 
+## Quality sprint (user verdict 2026-12-18: lab edits not creator-ready)
+
+Owner judged the three lab renders against `Example.mp4`: graphics
+cover faces, type is small/low-contrast, too much bare footage, no
+cohesive style frame. Infra items below are paused until output
+grammar passes owner re-review. Order: S1 face-safe layout → S2 PiP
+device → S3 type/contrast → S4 density guardrails → S5 caption
+phrasing → S6 re-render all 3 + contact sheets vs Example.
+
+- [x] **S1 Face-safe text placement.** Shared geometry in
+      `pkg/facts` (`SampleNear`, `CompositeShiftPct` with per-component
+      block heights, `LabelBottomPct`, `HeroTopPct`) used by renderer
+      (composite shift, chin-aware label/hero positions) and QA metric
+      (extended to composite card text, renamed
+      `text_face_collisions`). Live: FreshTest diagram beat now sits
+      above the forehead, face clear (was: over the eyes); metric
+      counts 1 remaining collision elsewhere in that plan — hunted in
+      S2/final pass.
+- [ ] S2 PiP-over-designed-canvas device (speaker window + card text).
+- [ ] S3 Billboard type minimums + contrast floor over footage.
+- [ ] S4 Density guardrails (static stretch, designed share) in
+      validator + planner doctrine.
+- [ ] S5 Caption phrase grouping + type size.
+- [ ] S6 Re-render Test/New/FreshTest, contact sheets vs Example,
+      owner verdict.
+
 ## Fix A — MUSIC_DIR default (item 5)
 
 A fresh deploy ships silent beds: `.env` defines no `MUSIC_DIR`, so

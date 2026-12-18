@@ -3,7 +3,6 @@ package composition
 import (
 	"fmt"
 	"html"
-	"math"
 	"strconv"
 	"strings"
 
@@ -97,13 +96,13 @@ func sceneBody(s ir.Scene, durW, durH int, grade string, kit BrandKit, words []f
 	case ir.SceneFootage:
 		body = footageBody(s, durW, durH, grade)
 	case ir.SceneComposite:
-		body = compositeBody(s, durW, durH, grade, kit)
+		body = compositeBody(s, durW, durH, grade, kit, faces)
 	case ir.SceneImage:
 		return imageBody(s, durW, durH)
 	default:
 		return cardBody(s, durW, durH, kit)
 	}
-	return body + overlaysHTML(overlays) + captionsHTML(sceneCaptions(s, words, overlays), railBottomPct(s, faces))
+	return body + overlaysHTML(overlays, s, faces) + captionsHTML(sceneCaptions(s, words, overlays), railBottomPct(s, faces))
 }
 
 // imageBody renders a still asset full-bleed with an optional caption band.
@@ -152,7 +151,7 @@ func footageBody(s ir.Scene, durW, durH int, grade string) string {
 }
 
 // compositeBody is footage with a designed text band — the MVP composite.
-func compositeBody(s ir.Scene, durW, durH int, grade string, kit BrandKit) string {
+func compositeBody(s ir.Scene, durW, durH int, grade string, kit BrandKit, faces []facts.FaceSample) string {
 	d := sceneDur(s)
 	vid := fmt.Sprintf(`<video id="footage" class="clip footage" src="assets/footage.mp4" data-start="0" data-duration="%s" data-media-start="%s" data-playback-rate="%s"%s muted playsinline style="object-fit:cover"></video>`,
 		fnum(d), fnum(s.In), fnum(speedOf(s)), gradeAttr(grade))
@@ -160,7 +159,18 @@ func compositeBody(s ir.Scene, durW, durH int, grade string, kit BrandKit) strin
 	// footage as a designed layer — the speaker stays visible behind
 	// the graphic's transparent areas.
 	if comp := ir.CanonicalComponent(s.Component); comp != "" && comp != "caption_band" {
-		return wrapVid(vid, s) + `<div class="composite-overlay">` + cardBody(s, durW, durH, kit) + `</div>`
+		// Face-safe placement: shift the whole text layer clear of the
+		// measured face (centered card text on a close-framed speaker
+		// lands on the eyes — frame-verified on FreshTest). Kinetic
+		// slams already justify low; compare panels are visual-first.
+		style := ""
+		if comp != "kinetic_slam" && comp != "compare_card" {
+			face := facts.SampleNear(faces, (s.In+s.Out)/2)
+			if shift := facts.CompositeShiftPct(face, facts.TextBlockHalfHeight(comp)); shift != 0 {
+				style = fmt.Sprintf(` style="transform:translateY(%s%%)"`, fnum(shift))
+			}
+		}
+		return wrapVid(vid, s) + `<div class="composite-overlay"` + style + `>` + cardBody(s, durW, durH, kit) + `</div>`
 	}
 	text := s.Text
 	if text == "" && len(s.Items) > 0 {
@@ -458,16 +468,21 @@ func wrapVid(vid string, s ir.Scene) string {
 	return fmt.Sprintf(`<div class="vidwrap" id="vidwrap" style="transform-origin:%s%% %s%%">%s</div>`, fnum(fx), fnum(fy), vid)
 }
 
-func overlaysHTML(overlays []overlaySpan) string {
+func overlaysHTML(overlays []overlaySpan, s ir.Scene, faces []facts.FaceSample) string {
+	face := facts.SampleNear(faces, (s.In+s.Out)/2)
 	var b strings.Builder
 	for i, ov := range overlays {
 		cls := "kw-label"
+		style := ""
 		text := html.EscapeString(ov.Text)
 		if ov.Kind == ir.OverlayHeroText || ov.Kind == ir.OverlayCallout || ov.Kind == ir.OverlayTitleCard {
 			cls = "kw-hero"
 			text = `<span class="kw-hero-pill">` + text + `</span>`
+			style = fmt.Sprintf(` style="top:%s%%"`, fnum(facts.HeroTopPct(face)))
+		} else {
+			style = fmt.Sprintf(` style="bottom:%s%%"`, fnum(facts.LabelBottomPct(face)))
 		}
-		b.WriteString(fmt.Sprintf(`<div class="%s" id="ol-%d">%s</div>`, cls, i, text))
+		b.WriteString(fmt.Sprintf(`<div class="%s" id="ol-%d"%s>%s</div>`, cls, i, style, text))
 	}
 	return b.String()
 }
@@ -590,18 +605,7 @@ func railBottomPct(s ir.Scene, faces []facts.FaceSample) float64 {
 	if s.Kind != ir.SceneFootage && s.Kind != ir.SceneComposite {
 		return def
 	}
-	mid := (s.In + s.Out) / 2
-	var best *facts.FaceSample
-	bestD := 1e18
-	for i := range faces {
-		f := &faces[i]
-		if f.Confidence <= 0.5 {
-			continue
-		}
-		if d := math.Abs(f.T - mid); d < bestD {
-			best, bestD = f, d
-		}
-	}
+	best := facts.SampleNear(faces, (s.In+s.Out)/2)
 	if best == nil {
 		return def
 	}

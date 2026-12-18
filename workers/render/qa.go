@@ -3,7 +3,6 @@ package render
 import (
 	"context"
 	"fmt"
-	"math"
 	"os/exec"
 	"regexp"
 	"strconv"
@@ -170,23 +169,23 @@ func computePlanStats(p *ir.Plan, f *facts.Facts) planStats {
 	if st.total > 0 && len(p.Scenes) > 1 {
 		st.cutsPerMin = float64(len(p.Scenes)-1) / (st.total / 60)
 	}
-	st.collisions = overlayFaceCollisions(p, f)
+	st.collisions = textFaceCollisions(p, f)
 	return st
 }
 
-// overlayFaceCollisions counts plan overlays whose assumed on-screen box
-// intersects the measured face box at that moment — the deterministic
-// version of "caption covering my mouth" (no vision model needed).
-func overlayFaceCollisions(p *ir.Plan, f *facts.Facts) int {
+// textFaceCollisions counts every text element whose *rendered* box
+// still intersects the measured face: planner overlays on footage
+// scenes and composite card text layers. Boxes use the renderer's own
+// face-aware geometry (pkg/facts), so what remains countable is what
+// placement could not fix (clamp limits). The renderer drops overlays
+// on composite-card scenes; the metric skips those too.
+func textFaceCollisions(p *ir.Plan, f *facts.Facts) int {
 	if f == nil || len(f.Face.Samples) == 0 {
 		return 0
 	}
 	type box struct{ x0, y0, x1, y1 float64 }
-	assumed := func(kind string) box {
-		if kind == ir.OverlayLowerThird {
-			return box{0.10, 0.56, 0.90, 0.64}
-		}
-		return box{0.08, 0.50, 0.92, 0.62}
+	hit := func(b box, fb facts.BBox) bool {
+		return b.x0 < fb.X+fb.W && b.x1 > fb.X && b.y0 < fb.Y+fb.H && b.y1 > fb.Y
 	}
 	starts := make([]float64, len(p.Scenes))
 	acc := 0.0
@@ -195,6 +194,36 @@ func overlayFaceCollisions(p *ir.Plan, f *facts.Facts) int {
 		acc += s.Duration()
 	}
 	collisions := 0
+	dropped := map[int]bool{}
+	for i, s := range p.Scenes {
+		if s.Kind != ir.SceneComposite {
+			continue
+		}
+		comp := ir.CanonicalComponent(s.Component)
+		if comp == "" || comp == "caption_band" || comp == "compare_card" {
+			continue
+		}
+		dropped[i] = true
+		sp := s.Speed
+		if sp == 0 {
+			sp = 1
+		}
+		face := facts.SampleNear(f.Face.Samples, s.In+s.Duration()/2*sp)
+		if face == nil {
+			continue
+		}
+		var b box
+		if comp == "kinetic_slam" {
+			b = box{0.08, 0.72, 0.92, 0.90}
+		} else {
+			half := facts.TextBlockHalfHeight(comp)
+			center := 0.5 + facts.CompositeShiftPct(face, half)/100
+			b = box{0.08, center - half, 0.92, center + half}
+		}
+		if hit(b, face.BBox) {
+			collisions++
+		}
+	}
 	for _, ov := range p.Overlays {
 		if ov.Type != ir.OverlayLowerThird && ov.Type != ir.OverlayHeroText && ov.Type != ir.OverlayCallout {
 			continue
@@ -206,7 +235,7 @@ func overlayFaceCollisions(p *ir.Plan, f *facts.Facts) int {
 				break
 			}
 		}
-		if sz < 0 {
+		if sz < 0 || dropped[sz] {
 			continue
 		}
 		sc := p.Scenes[sz]
@@ -215,23 +244,18 @@ func overlayFaceCollisions(p *ir.Plan, f *facts.Facts) int {
 			sp = 1
 		}
 		srcT := sc.In + (ov.At-starts[sz])*sp
-		var best *facts.FaceSample
-		bestD := 1e18
-		for i := range f.Face.Samples {
-			sm := &f.Face.Samples[i]
-			if sm.Confidence <= 0.5 {
-				continue
-			}
-			if d := math.Abs(sm.T - srcT); d < bestD {
-				best, bestD = sm, d
-			}
-		}
-		if best == nil {
+		face := facts.SampleNear(f.Face.Samples, srcT)
+		if face == nil {
 			continue
 		}
-		b := assumed(ov.Type)
-		fb := best.BBox
-		if b.x0 < fb.X+fb.W && b.x1 > fb.X && b.y0 < fb.Y+fb.H && b.y1 > fb.Y {
+		var b box
+		if ov.Type == ir.OverlayLowerThird {
+			bp := facts.LabelBottomPct(face)
+			b = box{0.10, 1 - bp/100 - 0.06, 0.90, 1 - bp/100}
+		} else {
+			b = box{0.08, facts.HeroTopPct(face) / 100, 0.92, facts.HeroTopPct(face)/100 + 0.13}
+		}
+		if hit(b, face.BBox) {
 			collisions++
 		}
 	}
@@ -274,8 +298,8 @@ func PerceivedEditChecks(p *ir.Plan, f *facts.Facts) []CheckResult {
 			Detail: fmt.Sprintf("designed scenes %.0f%% of runtime", 100*st.designed/denom)},
 		{Name: "device_repetition", Pass: st.deviceMaxRun < 4,
 			Detail: fmt.Sprintf("longest same-device run %d scenes (max 3)", st.deviceMaxRun)},
-		{Name: "overlay_face_collisions", Pass: st.collisions == 0,
-			Detail: fmt.Sprintf("%d overlay/face collisions", st.collisions)},
+		{Name: "text_face_collisions", Pass: st.collisions == 0,
+			Detail: fmt.Sprintf("%d text/face collisions", st.collisions)},
 		{Name: "caption_coverage", Pass: captionPass,
 			Detail: fmt.Sprintf("footage/composite %.0f%% of runtime", 100*st.captionCoverage/denom)},
 		{Name: "music_present", Pass: st.music, Detail: musicDetail},
