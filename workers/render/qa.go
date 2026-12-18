@@ -217,7 +217,7 @@ func textFaceCollisions(p *ir.Plan, f *facts.Facts) int {
 		}
 		var b box
 		if comp == "kinetic_slam" {
-			b = box{0.08, 0.72, 0.92, 0.90}
+			b = box{0.08, 0.70, 0.92, 0.90}
 		} else {
 			half := facts.TextBlockHalfHeight(comp)
 			center := 0.5 + facts.CompositeShiftPct(face, half)/100
