@@ -33,6 +33,18 @@ sequenced UI life (a mock that behaves: bubbles type, bars fill,
 charts draw), animated sequences (elements act out the beat), or
 cursor-led action (screen content only — the click ignites the beat).
 
+## Graphic beats: PiP is the default
+
+When a graphic beat plays over talking-head footage, use a COMPOSITE:
+the designed canvas carries the graphic (diagram, list, chat, quote,
+typed) and the speaker continues in a rounded window on the same
+frame. The renderer defaults informational composites to this PiP
+treatment; set `layout="full"` only when the graphic deliberately
+sits in a face-safe zone. Plain composite (graphic over full-bleed
+footage) is otherwise only for short kinetic slams and labels —
+never let a diagram/list/chat block cover the speaker. Full-screen
+cards are climax-only.
+
 ## Captions and text hierarchy
 
 Every spoken phrase is drop (filler — cut it), rail (ordinary speech —

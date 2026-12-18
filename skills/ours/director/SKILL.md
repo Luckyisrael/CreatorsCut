@@ -28,8 +28,12 @@ component name; unknown names degrade to a plain text card.
   sequences → `pills_card`. Numbers that matter → `stat_card`.
 - **A line worth keeping** → `quote_card`. Openers and closers →
   `title_card`/`end_card`.
-- **Face must stay present during a graphic beat** → `composite` (caption
-  band) or a footage layout (`pip`/`split`/`panel`) instead of a full card.
+- **Face must stay present during a graphic beat** → `composite` with
+  `layout="pip"` (graphic on the designed canvas, speaker in a rounded
+  window) — the default for diagram/list/chat/quote beats. Plain
+  `composite` caption bands only for short labels; footage layouts
+  (`pip`/`split`/`panel`) for unbroken stretches. Never center a
+  graphic block over full-bleed footage — it lands on the face.
 - Pick by the information's shape, never by habit. Adjacent cards need
   different shapes — two text_cards in a row reads as a slideshow.
 

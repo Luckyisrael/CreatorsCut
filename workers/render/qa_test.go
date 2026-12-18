@@ -143,7 +143,28 @@ func TestTextFaceCollisionsComposite(t *testing.T) {
 		t.Fatalf("big-face composite collisions=%d want 0 (shifted clear)", got)
 	}
 	fullFace := facts.BBox{X: 0.05, Y: 0.02, W: 0.9, H: 0.96} // nowhere to shift
-	if got := textFaceCollisions(p, mk(fullFace)); got != 1 {
+	// Diagram composites now default to PiP (skipped); force plain
+	// composite with layout=full to count the unfixable case.
+	pFull := planWith([]ir.Scene{
+		{Kind: ir.SceneFootage, Src: "x.mp4", In: 0, Out: 6},
+		{Kind: ir.SceneComposite, Component: "diagram_card", Layout: ir.LayoutFull, Src: "x.mp4", In: 6, Out: 12},
+	}, "bed-01")
+	if got := textFaceCollisions(pFull, mk(fullFace)); got != 1 {
 		t.Fatalf("full-frame composite collisions=%d want 1", got)
+	}
+	if got := textFaceCollisions(p, mk(fullFace)); got != 0 {
+		t.Fatalf("pip-default composite collisions=%d want 0 (speaker windowed)", got)
+	}
+}
+
+func TestTextFaceCollisionsPiPSkipped(t *testing.T) {
+	p := planWith([]ir.Scene{
+		{Kind: ir.SceneComposite, Component: "diagram_card", Layout: ir.LayoutPiP, Src: "x.mp4", In: 0, Out: 6},
+	}, "bed-01")
+	f := &facts.Facts{Face: facts.FaceTrack{Samples: []facts.FaceSample{
+		{T: 3, BBox: facts.BBox{X: 0.05, Y: 0.02, W: 0.9, H: 0.96}, Confidence: 0.9},
+	}}}
+	if got := textFaceCollisions(p, f); got != 0 {
+		t.Fatalf("pip composite collisions=%d want 0 (speaker in window)", got)
 	}
 }

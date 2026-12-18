@@ -26,7 +26,13 @@ phrasing → S6 re-render all 3 + contact sheets vs Example.
       above the forehead, face clear (was: over the eyes); metric
       counts 1 remaining collision elsewhere in that plan — hunted in
       S2/final pass.
-- [ ] S2 PiP-over-designed-canvas device (speaker window + card text).
+- [x] S2 PiP-over-designed-canvas device (speaker window + card text).
+      Informational composites default to PiP in the renderer
+      (`Scene.EffectivePiP`, layout="full" opts out) after the planner
+      ignored doctrine-only guidance (0 pip layouts in a fresh Test
+      plan). Live: Test diagram beat renders canvas + window with no
+      planner layout field; QA skip mirrors renderer. Minor: tall
+      diagram subs can graze the window corner — S3 sizing pass.
 - [ ] S3 Billboard type minimums + contrast floor over footage.
 - [ ] S4 Density guardrails (static stretch, designed share) in
       validator + planner doctrine.
