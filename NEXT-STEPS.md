@@ -84,6 +84,9 @@ score.
 - [ ] `render.DiversityCheck(sim)` result appended in jobs QA
       (`qa.json` `_plan`), non-blocking like other QA failures.
 - [ ] Unit tests for the check; live job run shows it in `qa.json`.
+      Code + unit tests done: threshold 0.60 (B1 evidence in
+      `render.DiversityCheck`); live `qa.json` verification pending
+      Groq quota reset (needs a full job run).
 
 ## Item 1 — Per-scene render cache + overlay-only transparency (plan §4.3)
 

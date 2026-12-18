@@ -324,6 +324,25 @@ func deviceKey(s ir.Scene) string {
 // device grammar). Reported as a diagnostic: legitimate similarity
 // between two talking-head lessons is fine; near-1.0 across very
 // different content means the planner has one house template.
+// DiversityWarnThreshold is the device-bigram Jaccard above which a
+// new edit is warned as template reuse. Evidence (NEXT-STEPS B1):
+// cross-video pairs measured 0.07–0.21, same-source replan 0.33 —
+// 0.60 keeps ~2-3x headroom over legitimate similarity.
+const DiversityWarnThreshold = 0.60
+
+// DiversityCheck reports the similarity verdict as a QA result.
+// Non-blocking like every other QA failure in jobs/pipeline output:
+// the render already happened; the warning is for the human reviewing
+// qa.json, and for calibrating the planner doctrine over time.
+func DiversityCheck(sim float64) CheckResult {
+	return CheckResult{
+		Name: "device_diversity",
+		Pass: sim <= DiversityWarnThreshold,
+		Detail: fmt.Sprintf("device-sequence similarity %.2f vs previous edit (warn above %.2f)",
+			sim, DiversityWarnThreshold),
+	}
+}
+
 func DeviceSimilarity(a, b []ir.Scene) float64 {
 	grams := func(scenes []ir.Scene) map[string]bool {
 		m := map[string]bool{}
