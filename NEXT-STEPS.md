@@ -33,7 +33,16 @@ phrasing → S6 re-render all 3 + contact sheets vs Example.
       plan). Live: Test diagram beat renders canvas + window with no
       planner layout field; QA skip mirrors renderer. Minor: tall
       diagram subs can graze the window corner — S3 sizing pass.
-- [ ] S3 Billboard type minimums + contrast floor over footage.
+- [x] S3 Billboard type minimums + contrast floor over footage.
+      titleSize 10.5%→12% width; typed/diagram/quote/chat/list/steps/
+      pills factors up (typed 0.75→0.95); subs .30em→.36em; composite
+      light-text rules (white + shadow) over the dark scrim — dark kit
+      ink on footage was invisible. PiP text zone fixed to explicit
+      insets (padding does not shrink abs-pos children — subs were
+      occluded by the window corner, HF text_occluded; then title
+      overflow — zone right:44%). Live Test: billboard title, subs
+      clear, gate PASS. Residual: top-of-canvas void on short blocks
+      (Example fills more) — judged at S6.
 - [ ] S4 Density guardrails (static stretch, designed share) in
       validator + planner doctrine.
 - [ ] S5 Caption phrase grouping + type size.

@@ -59,9 +59,9 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden}
 #root{font-family:Inter,'Helvetica Neue',Arial,sans-serif;color:__INK__}
 .card-wrap{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:8%}
 .card-title{font-weight:800;letter-spacing:-0.02em;text-align:center;line-height:1.08;text-transform:uppercase}
-.card-sub{margin-top:3%;font-weight:500;font-size:.30em;opacity:.72;text-align:center;line-height:1.35;max-width:80%}
+.card-sub{margin-top:3%;font-weight:500;font-size:.36em;opacity:.9;text-align:center;line-height:1.35;max-width:80%}
 .card-items{margin-top:4%;display:flex;flex-direction:column;gap:2.2%;align-items:flex-start;width:100%}
-.card-item{display:flex;align-items:center;gap:3%;font-weight:600;font-size:.32em;white-space:nowrap}
+.card-item{display:flex;align-items:center;gap:3%;font-weight:600;font-size:.36em;white-space:nowrap}
 .card-item .tick{width:1.1em;height:1.1em;border-radius:50%;background:__ACCENT__;color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:.62em;flex:none}
 .accent-bar{width:18%;height:6px;border-radius:3px;background:__ACCENT__;margin-bottom:4%}
 .shot{position:absolute;inset:0}
@@ -79,11 +79,15 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden}
 .vidwrap{position:absolute;inset:0}
 .kw-label{position:absolute;left:10%;bottom:36%;background:rgba(10,10,10,.62);color:#fff;border-radius:14px;padding:.16em .4em;font-weight:800;font-size:.30em;text-transform:uppercase;letter-spacing:.05em;opacity:0}
 .kw-hero{position:absolute;left:8%;right:8%;top:56%;text-align:center;color:#fff;font-weight:900;font-size:.52em;text-transform:uppercase;letter-spacing:.02em;line-height:1.05;text-shadow:0 4px 24px rgba(0,0,0,.6);opacity:0}
-.kw-hero-pill{background:rgba(10,10,10,.55);border-radius:.3em;padding:.08em .35em;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+.kw-hero-pill{background:rgba(10,10,10,.62);border-radius:.3em;padding:.08em .35em;box-decoration-break:clone;-webkit-box-decoration-break:clone}
 .rail-cap{position:absolute;left:8%;right:8%;bottom:34%;text-align:center;opacity:0}
-.rail-cap span{background:rgba(10,10,10,.62);color:#fff;border-radius:999px;padding:.14em .45em;font-weight:700;font-size:.30em;line-height:1.35}
-.composite-overlay{position:absolute;inset:0;background:rgba(8,8,12,.55)}
-.pip-canvas-text{position:absolute;inset:0}
+.rail-cap span{background:rgba(10,10,10,.72);color:#fff;border-radius:999px;padding:.16em .5em;font-weight:700;font-size:.34em;line-height:1.35}
+.composite-overlay{position:absolute;inset:0;background:rgba(8,8,12,.55);color:#fff;text-shadow:0 2px 16px rgba(0,0,0,.5)}
+.composite-overlay .card-title{color:#fff}
+.composite-overlay .card-sub{color:#fff;opacity:.92}
+.composite-overlay .typed-line{color:#fff}
+.composite-overlay .step-text{color:#fff}
+.pip-canvas-text{position:absolute;top:0;left:0}
 `
 
 func baseCSSFor(kit BrandKit) string { return kitCSS(baseCSSRaw, kit) }
@@ -161,12 +165,16 @@ func compositeBody(s ir.Scene, durW, durH int, grade string, kit BrandKit, faces
 	// while the speaker continues in a rounded window — graphic text
 	// never covers the speaker, by construction.
 	if s.EffectivePiP() {
-		winStyle, padR, padB := "width:40%;aspect-ratio:4/5", "48%", "18%"
+		winStyle, padR, padB := "width:40%;aspect-ratio:4/5", "44%", "24%"
 		if durW > durH {
 			winStyle, padR, padB = "width:36%;aspect-ratio:16/10", "44%", "12%"
 		}
 		win := fmt.Sprintf(`<div class="pip-frame" style="%s">%s</div>`, winStyle, wrapVid(vid, s))
-		return fmt.Sprintf(`<div class="pip-canvas-text" style="padding-right:%s;padding-bottom:%s">%s</div>%s`,
+		// Explicit insets, not padding: absolutely-positioned card
+		// roots fill the padding box, so padding would not shrink the
+		// text zone (frame-verified: subs centered frame-wide under
+		// the window corner, HF text_occluded).
+		return fmt.Sprintf(`<div class="pip-canvas-text" style="right:%s;bottom:%s">%s</div>%s`,
 			padR, padB, cardBody(s, durW, durH, kit), win)
 	}
 	// Full card components (list/quote/kinetic/…) render OVER the
@@ -429,17 +437,17 @@ func speedOf(s ir.Scene) float64 {
 	return s.Speed
 }
 
-// titleSize scales headline type to canvas width (~10.5% of width,
+// titleSize scales headline type to canvas width (~12% of width,
 // capped). At 5% headlines vanished on a 1080x1920 frame (frame
-// inspection on the New.mp4 lab render) — reference cards run
-// 10–14% of width.
+// inspection on the New.mp4 lab render); reference cards run
+// 10–14% of width — billboard or it reads as a caption.
 func titleSize(w int) int {
-	sz := w * 105 / 1000
+	sz := w * 120 / 1000
 	if sz < 48 {
 		sz = 48
 	}
-	if sz > 200 {
-		sz = 200
+	if sz > 220 {
+		sz = 220
 	}
 	return sz
 }
