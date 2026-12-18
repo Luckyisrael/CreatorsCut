@@ -401,3 +401,22 @@ func TestOverlayCaptionCollisionsSuppressed(t *testing.T) {
 		t.Fatal("caption outside hero window dropped")
 	}
 }
+
+// Composite card text must shift clear of the measured face, and
+// overlays must sit below the chin — not center-frame over the eyes.
+func TestFaceSafeTextPlacement(t *testing.T) {
+	bigFace := []facts.FaceSample{{T: 3, BBox: facts.BBox{X: 0.25, Y: 0.12, W: 0.5, H: 0.43}, Confidence: 0.9}}
+	comp := ir.Scene{Kind: ir.SceneComposite, Component: "diagram_card", Src: "x.mp4", In: 0, Out: 6, Dur: 6, Text: "PILLARS"}
+	out := sceneFile(comp, "scene-00", 1080, 1920, "", DefaultBrandKit, nil, bigFace, nil)
+	if !strings.Contains(out, "transform:translateY(2") {
+		t.Fatalf("composite text not shifted below big face:\n%s", out[:min(len(out), 900)])
+	}
+
+	lowFace := []facts.FaceSample{{T: 3, BBox: facts.BBox{X: 0.3, Y: 0.55, W: 0.4, H: 0.25}, Confidence: 0.9}} // chin 0.80
+	foot := ir.Scene{Kind: ir.SceneFootage, Src: "x.mp4", In: 0, Out: 6, Dur: 6}
+	ovs := []overlaySpan{{Start: 0, Dur: 3, Text: "KEY", Kind: ir.OverlayLowerThird}}
+	out = sceneFile(foot, "scene-00", 1080, 1920, "", DefaultBrandKit, nil, lowFace, ovs)
+	if !strings.Contains(out, `style="bottom:`) || strings.Contains(out, "bottom:36.000%") {
+		t.Fatalf("lower-third not chin-aware for low face:\n%s", out[:min(len(out), 900)])
+	}
+}
