@@ -49,8 +49,19 @@ func Render(ctx context.Context, src string, p *ir.Plan, out ir.Output, dst, wor
 		return err
 	}
 	raw := filepath.Join(projDir, "rendered.mp4")
-	if err := RunHyperFrames(ctx, projDir, raw, opts); err != nil {
-		return err
+	cached := false
+	if os.Getenv("CREATORSCUT_NO_SCENE_CACHE") == "" && len(plan.Scenes) > 1 {
+		if assembled, err := renderScenesCached(ctx, src, &plan, proj, out, grade, kit, opts); err == nil {
+			raw = assembled
+			cached = true
+		} else {
+			fmt.Fprintf(os.Stderr, "[composition] per-scene render failed (%v); falling back to whole-project render\n", err)
+		}
+	}
+	if !cached {
+		if err := RunHyperFrames(ctx, projDir, raw, opts); err != nil {
+			return err
+		}
 	}
 	spans := outputSpans(opts.VoiceSpans, proj)
 	if err := muxAudio(ctx, src, proj, raw, dst, music, sfx, opts.VoiceOver, spans); err != nil {

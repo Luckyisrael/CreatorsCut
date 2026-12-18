@@ -333,16 +333,17 @@ func (m *Manager) runRender(ctx context.Context, j *Job) {
 			hq = "delivery"
 		}
 		opts := composition.RenderOpts{
-			WorkDir:      filepath.Join(j.WorkDir, "hf"),
-			HFQuality:    hq,
-			Timeout:      3 * time.Hour,
-			MusicDir:     plan.MusicDir(),
-			SfxDir:       os.Getenv("SFX_DIR"),
-			VoiceSpans:   composition.SpeechSpans(f.Transcript.Words, 0.6),
-			Words:        f.Transcript.Words,
-			Faces:        f.Face.Samples,
-			AssetsDir:    filepath.Join(j.WorkDir, "assets"),
-			BrandKitsDir: os.Getenv("BRAND_KITS_DIR"),
+			WorkDir:       filepath.Join(j.WorkDir, "hf"),
+			HFQuality:     hq,
+			Timeout:       3 * time.Hour,
+			MusicDir:      plan.MusicDir(),
+			SfxDir:        os.Getenv("SFX_DIR"),
+			VoiceSpans:    composition.SpeechSpans(f.Transcript.Words, 0.6),
+			Words:         f.Transcript.Words,
+			Faces:         f.Face.Samples,
+			AssetsDir:     filepath.Join(j.WorkDir, "assets"),
+			BrandKitsDir:  os.Getenv("BRAND_KITS_DIR"),
+			SceneCacheDir: filepath.Join(m.RootDir, "cache", "scenes"),
 		}
 		if j.Mode == "promo" {
 			// Continuous narration under every scene; the voiceover file

@@ -93,19 +93,37 @@ score.
 Today the render cache is whole-video: changing one scene re-renders
 everything in HyperFrames.
 
-- [ ] Spike: does HyperFrames 0.10.46 render alpha/transparent
-      output? Record verdict + evidence.
-- [ ] Per-scene clips: render each scene as its own project, cache by
+- [x] Spike: does HyperFrames 0.10.46 render alpha/transparent
+      output? Record verdict + evidence. **MOV works**: ProRes 4444
+      `yuva444p12le`, corner pixels alpha=0 on a transparent test
+      project. WebM rendered opaque (yuv420p) in the same test despite
+      the help text — use MOV for alpha.
+- [x] Per-scene clips: render each scene as its own project, cache by
       hash (scene IR + grade + kit + output + relevant words/faces +
       footage identity + HF version), concat, then the existing
       `muxAudio` path unchanged.
-- [ ] Parallel scene renders (bounded workers), whole-render fallback
-      on any per-scene failure.
-- [ ] Live: Test render twice (2nd = all cache hits, QA still PASS,
-      frame-diff clean); one longer lab video (New) through the new
-      path.
-- [ ] Overlay-only rendering implemented if the spike supports it;
-      otherwise documented as deferred with the spike evidence.
+- [x] Parallel scene renders (bounded workers), whole-render fallback
+      on any per-scene failure. (`HYPERFRAMES_RENDER_LOCK=off` for
+      scene renders; default 2 workers, env-tunable 1–4.)
+- [x] Live: Test render twice (2nd = all cache hits, QA PASS,
+      frame pixel-identical); New (19 scenes) through the new path,
+      QA equivalent to the whole-render B1 run.
+- [x] Overlay-only rendering: spike-proven via MOV alpha (above);
+      implementation **deferred** — transparent-root scene variant +
+      MOV alpha clips + ffmpeg overlay compositing in the mux stage
+      is a second render-path refactor, sequenced after the cache
+      lands. Design recorded here; revisit when cold-render cost
+      (below) bites.
+
+Honest costs (2026-12-18): per-scene cold render pays one HyperFrames
+startup (~30–45s) per scene, so a first render of a many-scene plan is
+*slower* than whole-render (New: ~920s across two runs vs one startup
+whole-render). The cache wins on revision/re-render (Test: 223s→116s,
+New resume: 12 hits). Per-scene output matches whole-render content/QA
+but is not frame-phase-identical (clip-boundary frame quantization
+shifts animation phase by a few frames; total duration Δ0.02s).
+Follow-up option: populate the cache by splitting a whole-render at
+scene boundaries instead of rendering cold per-scene.
 
 ## After this file
 

@@ -240,16 +240,17 @@ func main() {
 			hq = "delivery"
 		}
 		opts := composition.RenderOpts{
-			WorkDir:      filepath.Join(*work, "hf"),
-			HFQuality:    hq,
-			Timeout:      3 * time.Hour,
-			MusicDir:     plan.MusicDir(),
-			SfxDir:       os.Getenv("SFX_DIR"),
-			VoiceSpans:   composition.SpeechSpans(f.Transcript.Words, 0.6),
-			Words:        f.Transcript.Words,
-			Faces:        f.Face.Samples,
-			AssetsDir:    filepath.Join(*work, "assets"),
-			BrandKitsDir: os.Getenv("BRAND_KITS_DIR"),
+			WorkDir:       filepath.Join(*work, "hf"),
+			HFQuality:     hq,
+			Timeout:       3 * time.Hour,
+			MusicDir:      plan.MusicDir(),
+			SfxDir:        os.Getenv("SFX_DIR"),
+			VoiceSpans:    composition.SpeechSpans(f.Transcript.Words, 0.6),
+			Words:         f.Transcript.Words,
+			Faces:         f.Face.Samples,
+			AssetsDir:     filepath.Join(*work, "assets"),
+			BrandKitsDir:  os.Getenv("BRAND_KITS_DIR"),
+			SceneCacheDir: filepath.Join(*work, "scene-cache"),
 		}
 		if promoMode {
 			opts.VoiceOver = filepath.Join(*work, "voice", "vo.wav")
