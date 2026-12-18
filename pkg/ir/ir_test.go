@@ -164,6 +164,18 @@ func TestPerceivedEditGuardrails(t *testing.T) {
 			footage(24, 28), card(2), footage(30, 34), card(2),
 		}), true},
 		{"zoom out of range", mk([]Scene{{Kind: SceneFootage, Src: "x.mp4", In: 0, Out: 4, Zoom: 0.5}}), true},
+		{"static 13s (S4 tightened cap)", mk([]Scene{footage(0, 13)}), true},
+		{"designed floor (S4)", mk([]Scene{
+			{Kind: SceneFootage, Src: "x.mp4", In: 0, Out: 10, Zoom: 1.3},
+			{Kind: SceneFootage, Src: "x.mp4", In: 10, Out: 20, Zoom: 1.3},
+			card(2),
+		}), true},
+		{"valid long designed mix (S4)", mk([]Scene{
+			{Kind: SceneFootage, Src: "x.mp4", In: 0, Out: 6, Zoom: 1.3},
+			{Kind: SceneComposite, Component: "caption_band", Src: "x.mp4", In: 6, Out: 12, Dur: 6, Text: "X"},
+			card(3),
+			{Kind: SceneFootage, Src: "x.mp4", In: 15, Out: 21, Zoom: 1.3},
+		}), false},
 	}
 	for _, tc := range cases {
 		p := tc.plan
