@@ -66,7 +66,7 @@ func (m *Manager) Review(j *Job) (*Review, error) {
 	if err := readArtifact(j.OutDir, "facts.json", &f); err != nil {
 		return nil, fmt.Errorf("facts not ready: %w", err)
 	}
-	mezz, err := findMezzanine(j.WorkDir)
+	mezz, err := findMezzanine(j.WorkDir, j.SourcePath)
 	if err != nil {
 		return nil, err
 	}

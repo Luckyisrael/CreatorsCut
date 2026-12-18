@@ -48,7 +48,27 @@ func (s *Stage) Run(ctx context.Context, src string) (*Output, error) {
 		}
 		out.Meta = *mp
 	} else {
-		out.Mezzanine = src
+		// Already-conforming sources skip the transcode, but
+		// downstream (findMezzanine) expects the mezzanine inside
+		// WorkDir — link it there so the contract holds either way.
+		// (Live jobs test on testdata/vertical_short.mp4 hit this.)
+		if err := os.MkdirAll(s.WorkDir, 0o755); err != nil {
+			return nil, fmt.Errorf("ingest workdir: %w", err)
+		}
+		dst := filepath.Join(s.WorkDir, "mezzanine.mp4")
+		abs, err := filepath.Abs(src)
+		if err != nil {
+			return nil, fmt.Errorf("ingest mezzanine path: %w", err)
+		}
+		if abs == dst {
+			out.Mezzanine = src
+		} else {
+			_ = os.Remove(dst)
+			if err := os.Symlink(abs, dst); err != nil {
+				return nil, fmt.Errorf("ingest link mezzanine: %w", err)
+			}
+			out.Mezzanine = dst
+		}
 	}
 
 	out.FactsMeta = facts.Meta{
