@@ -56,6 +56,36 @@ var RegistryComponents = []string{
 	"testimonial-card", "tilt-card", "titlecard-calm",
 }
 
+// infoCompositeComponents are informational graphic blocks: as plain
+// composites they render a tall text block over full-bleed footage,
+// which lands on the speaker's face on close framing. Kinetic slams
+// (bottom-justified words), caption bands (bottom strip), and compare
+// panels (visual-first) are exempt — they have safe placements.
+var infoCompositeComponents = map[string]bool{
+	"text_card": true, "list_card": true, "quote_card": true,
+	"title_card": true, "end_card": true, "stat_card": true,
+	"steps_card": true, "pills_card": true, "typed_card": true,
+	"diagram_card": true, "chat_card": true, "mockup_card": true,
+}
+
+// EffectivePiP reports whether this scene renders in the PiP grammar
+// (graphic on the designed canvas, speaker in a window): explicit
+// layout="pip", or an informational composite without an explicit
+// layout choice. layout="full" is the deliberate opt-out back to
+// graphic-over-footage (face-safe shifted placement still applies).
+func (s Scene) EffectivePiP() bool {
+	if s.Kind != SceneComposite {
+		return false
+	}
+	if s.Layout == LayoutPiP {
+		return true
+	}
+	if s.Layout == LayoutFull {
+		return false
+	}
+	return infoCompositeComponents[CanonicalComponent(s.Component)]
+}
+
 func IsRegistryComponent(name string) bool {
 	for _, n := range RegistryComponents {
 		if name == n {

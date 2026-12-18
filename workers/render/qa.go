@@ -204,6 +204,9 @@ func textFaceCollisions(p *ir.Plan, f *facts.Facts) int {
 			continue
 		}
 		dropped[i] = true
+		if s.EffectivePiP() {
+			continue // speaker lives in the window; text zone is canvas-side
+		}
 		sp := s.Speed
 		if sp == 0 {
 			sp = 1

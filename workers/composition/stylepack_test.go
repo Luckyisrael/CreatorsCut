@@ -420,3 +420,37 @@ func TestFaceSafeTextPlacement(t *testing.T) {
 		t.Fatalf("lower-third not chin-aware for low face:\n%s", out[:min(len(out), 900)])
 	}
 }
+
+// PiP composites put the graphic on the designed canvas with the
+// speaker in a window — text physically cannot cover the face.
+func TestCompositePiPLayout(t *testing.T) {
+	s := ir.Scene{Kind: ir.SceneComposite, Component: "diagram_card", Layout: ir.LayoutPiP,
+		Src: "x.mp4", In: 0, Out: 6, Dur: 6, Text: "PILLARS", Items: []string{"Budget"}}
+	out := sceneFile(s, "scene-00", 1080, 1920, "", DefaultBrandKit, nil, nil, nil)
+	for _, want := range []string{`class="pip-frame"`, `id="dg-title"`, "pip-canvas-text", "padding-right:48%"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("pip composite missing %q:\n%s", want, out[:min(len(out), 900)])
+		}
+	}
+	if strings.Contains(out, `<div class="composite-overlay"`) {
+		t.Fatal("pip composite must not use the full-bleed overlay treatment")
+	}
+}
+
+// Informational composites default to PiP in the renderer even when
+// the planner omits layout — centered blocks must never cover the face.
+func TestCompositeInfoDefaultsToPiP(t *testing.T) {
+	s := ir.Scene{Kind: ir.SceneComposite, Component: "diagram_card",
+		Src: "x.mp4", In: 0, Out: 6, Dur: 6, Text: "PILLARS"}
+	out := sceneFile(s, "scene-00", 1080, 1920, "", DefaultBrandKit, nil, nil, nil)
+	if !strings.Contains(out, `class="pip-frame"`) {
+		t.Fatalf("info composite without layout did not default to PiP:\n%s", out[:min(len(out), 900)])
+	}
+
+	full := s
+	full.Layout = ir.LayoutFull
+	out = sceneFile(full, "scene-00", 1080, 1920, "", DefaultBrandKit, nil, nil, nil)
+	if strings.Contains(out, `class="pip-frame"`) || !strings.Contains(out, `<div class="composite-overlay"`) {
+		t.Fatal("layout=full composite must stay graphic-over-footage")
+	}
+}

@@ -83,6 +83,7 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden}
 .rail-cap{position:absolute;left:8%;right:8%;bottom:34%;text-align:center;opacity:0}
 .rail-cap span{background:rgba(10,10,10,.62);color:#fff;border-radius:999px;padding:.14em .45em;font-weight:700;font-size:.30em;line-height:1.35}
 .composite-overlay{position:absolute;inset:0;background:rgba(8,8,12,.55)}
+.pip-canvas-text{position:absolute;inset:0}
 `
 
 func baseCSSFor(kit BrandKit) string { return kitCSS(baseCSSRaw, kit) }
@@ -155,6 +156,19 @@ func compositeBody(s ir.Scene, durW, durH int, grade string, kit BrandKit, faces
 	d := sceneDur(s)
 	vid := fmt.Sprintf(`<video id="footage" class="clip footage" src="assets/footage.mp4" data-start="0" data-duration="%s" data-media-start="%s" data-playback-rate="%s"%s muted playsinline style="object-fit:cover"></video>`,
 		fnum(d), fnum(s.In), fnum(speedOf(s)), gradeAttr(grade))
+	// PiP grammar (Example.mp4's core device): the designed canvas
+	// (scene root kit ground) carries the graphic in the free zone
+	// while the speaker continues in a rounded window — graphic text
+	// never covers the speaker, by construction.
+	if s.EffectivePiP() {
+		winStyle, padR, padB := "width:40%;aspect-ratio:4/5", "48%", "18%"
+		if durW > durH {
+			winStyle, padR, padB = "width:36%;aspect-ratio:16/10", "44%", "12%"
+		}
+		win := fmt.Sprintf(`<div class="pip-frame" style="%s">%s</div>`, winStyle, wrapVid(vid, s))
+		return fmt.Sprintf(`<div class="pip-canvas-text" style="padding-right:%s;padding-bottom:%s">%s</div>%s`,
+			padR, padB, cardBody(s, durW, durH, kit), win)
+	}
 	// Full card components (list/quote/kinetic/…) render OVER the
 	// footage as a designed layer — the speaker stays visible behind
 	// the graphic's transparent areas.
