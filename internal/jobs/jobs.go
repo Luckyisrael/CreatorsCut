@@ -320,7 +320,7 @@ func (m *Manager) runRender(ctx context.Context, j *Job) {
 		return
 	}
 	// Find the mezzanine: newest .mp4 in workdir root.
-	mezz, err := findMezzanine(j.WorkDir)
+	mezz, err := findMezzanine(j.WorkDir, j.SourcePath)
 	if err != nil {
 		m.fail(j, err)
 		return
@@ -458,7 +458,7 @@ func readArtifact(dir, name string, v any) error {
 	return json.Unmarshal(b, v)
 }
 
-func findMezzanine(workDir string) (string, error) {
+func findMezzanine(workDir, fallback string) (string, error) {
 	matches, _ := filepath.Glob(filepath.Join(workDir, "*.mp4"))
 	for _, m := range matches {
 		if filepath.Base(m) == "mezzanine.mp4" {
@@ -467,6 +467,11 @@ func findMezzanine(workDir string) (string, error) {
 	}
 	if len(matches) > 0 {
 		return matches[0], nil
+	}
+	if fallback != "" {
+		if _, err := os.Stat(fallback); err == nil {
+			return fallback, nil
+		}
 	}
 	return "", fmt.Errorf("no mezzanine found in %s", workDir)
 }
