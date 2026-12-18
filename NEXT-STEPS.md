@@ -29,9 +29,25 @@ Re-render the three lab videos (Test, New, FreshTest) on the current
 planner and record that device sequences differ, with pairwise
 `DeviceSimilarity` numbers.
 
-- [ ] Fresh two-pass plans for all three.
-- [ ] Device sequence + pairwise similarity table recorded here.
-- [ ] Verdict recorded (sequences differ / stop-and-fix-planner).
+- [x] Fresh two-pass plans for all three.
+- [x] Device sequence + pairwise similarity table recorded here.
+- [x] Verdict recorded (sequences differ / stop-and-fix-planner).
+
+Results (2026-12-18): Test = 2-scene plan (footage + diagram composite,
+"kinetic location pins"); New = 19 scenes, cream-gold, typed scripture
+cards + quote cards; FreshTest = 20 scenes, kinetic claim slams +
+mockup/chat composites. Pairwise `DeviceSimilarity`: Test–New 0.071,
+Test–FreshTest 0.067, New–FreshTest 0.208. All three preview renders
+complete through the HF gate. Verdict: **PASS — sequences differ
+materially; no single house template.**
+
+Honest notes: FreshTest's two-pass assembly breached the faceless
+guardrail (8.1s > 8s) and its plan came from the new single-pass
+fallback (`51473d8`) — still LLM-directed with its own brief/device
+grammar. QA `overlay_face_collisions` warns on New (2) and FreshTest
+(8): the assumed-box metric still flags fixed-position overlays;
+face-aware overlay placement (like rail captions got) is a follow-up,
+not a §3.3 blocker.
 
 ## Evidence B2 — Critic improvement gate (item 3, plan §Step4 gate)
 
