@@ -170,7 +170,7 @@ func TestFootageZoomCaptionsAndOverlays(t *testing.T) {
 		{Text: "world", Start: 10.7, End: 11.1},
 		{Text: "far", Start: 30, End: 30.4},
 	}
-	ovs := []overlaySpan{{Start: 1.0, Dur: 1.5, Text: "KEYWORD", Kind: ir.OverlayLowerThird}}
+	ovs := []overlaySpan{{Start: 3.0, Dur: 1.5, Text: "KEYWORD", Kind: ir.OverlayLowerThird}}
 	faces := []facts.FaceSample{{T: 13, BBox: facts.BBox{X: 0.3, Y: 0.5, W: 0.4, H: 0.35}, Confidence: 0.9}}
 	out := sceneFile(s, "scene-00", 1080, 1920, "", DefaultBrandKit, words, faces, ovs)
 	for _, want := range []string{`id="vidwrap"`, "transform-origin:50.000% 40.000%", `id="cap-0"`, "hello world", `id="ol-0"`, "KEYWORD", "#vidwrap"} {
@@ -399,6 +399,11 @@ func TestOverlayCaptionCollisionsSuppressed(t *testing.T) {
 	outside := []facts.Word{{Text: "later", Start: 7, End: 8}}
 	if got := sceneCaptions(foot, outside, ovs); len(got) == 0 {
 		t.Fatal("caption outside hero window dropped")
+	}
+	// Lower-third labels share the rail seat too: captions yield.
+	labelOvs := []overlaySpan{{Start: 0, Dur: 3, Text: "KEY", Kind: ir.OverlayLowerThird}}
+	if got := sceneCaptions(foot, inside, labelOvs); len(got) != 0 {
+		t.Fatalf("caption inside label window kept: %v", got)
 	}
 }
 

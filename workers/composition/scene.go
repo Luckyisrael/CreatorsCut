@@ -667,10 +667,11 @@ func railBottomPct(s ir.Scene, faces []facts.FaceSample) float64 {
 	return v
 }
 
-// sceneCaptions is captionSpans minus any caption that overlaps a hero
-// overlay in scene-local time: hero text (top 56%) and the rail caption
-// occupy the same band, and stacked they fail the HF layout gate
-// (content_overlap / text_occluded — verified live).
+// sceneCaptions is captionSpans minus any caption that overlaps an
+// overlay in scene-local time: labels/heroes and rail captions share
+// the bottom band (chin-aware positions now coincide), and stacked
+// they fail the HF layout gate (content_overlap — verified live).
+// Designed overlay text wins; rail is the filler layer.
 func sceneCaptions(s ir.Scene, words []facts.Word, overlays []overlaySpan) []overlaySpan {
 	caps := captionSpans(s, words)
 	if len(caps) == 0 {
@@ -680,9 +681,6 @@ func sceneCaptions(s ir.Scene, words []facts.Word, overlays []overlaySpan) []ove
 	for _, cp := range caps {
 		clash := false
 		for _, ov := range overlays {
-			if ov.Kind != ir.OverlayHeroText && ov.Kind != ir.OverlayCallout && ov.Kind != ir.OverlayTitleCard {
-				continue
-			}
 			if cp.Start < ov.Start+ov.Dur && ov.Start < cp.Start+cp.Dur {
 				clash = true
 				break
