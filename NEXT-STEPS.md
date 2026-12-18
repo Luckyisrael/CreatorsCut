@@ -43,8 +43,11 @@ phrasing → S6 re-render all 3 + contact sheets vs Example.
       overflow — zone right:44%). Live Test: billboard title, subs
       clear, gate PASS. Residual: top-of-canvas void on short blocks
       (Example fills more) — judged at S6.
-- [ ] S4 Density guardrails (static stretch, designed share) in
-      validator + planner doctrine.
+- [x] S4 Density guardrails (static stretch, designed share) in
+      validator + planner doctrine. Static cap 24s→12s; designed-share
+      floor 35% over 20s+ in validator + QA (mirrored). All three
+      existing lab plans still validate (static 4.0/11.1/8.3s,
+      designed 52/56/61%, collisions 0 under S1+S2 geometry).
 - [ ] S5 Caption phrase grouping + type size.
 - [ ] S6 Re-render Test/New/FreshTest, contact sheets vs Example,
       owner verdict.

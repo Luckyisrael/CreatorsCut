@@ -282,7 +282,7 @@ func PerceivedEditChecks(p *ir.Plan, f *facts.Facts) []CheckResult {
 	if st.music {
 		musicDetail = "music bed set: " + p.Audio.Music
 	}
-	shareMax, stretchMax, staticMax := 0.40, 8.0, 24.0
+	shareMax, stretchMax, staticMax := 0.40, 8.0, 12.0
 	switch dominantSceneType(f) {
 	case "screen_rec":
 		shareMax, stretchMax, staticMax = 0.85, 20.0, 40.0
@@ -296,8 +296,8 @@ func PerceivedEditChecks(p *ir.Plan, f *facts.Facts) []CheckResult {
 		{Name: "faceless_stretch", Pass: st.longestFaceless <= stretchMax,
 			Detail: fmt.Sprintf("longest faceless %.1fs (max 8s)", st.longestFaceless)},
 		{Name: "static_stretch", Pass: st.longestStatic <= staticMax,
-			Detail: fmt.Sprintf("longest static footage %.1fs (max 24s)", st.longestStatic)},
-		{Name: "designed_share", Pass: st.total < 15 || st.designed/denom >= 0.15,
+			Detail: fmt.Sprintf("longest static footage %.1fs (max %.0fs)", st.longestStatic, staticMax)},
+		{Name: "designed_share", Pass: st.total < 20 || st.designed/denom >= 0.35,
 			Detail: fmt.Sprintf("designed scenes %.0f%% of runtime", 100*st.designed/denom)},
 		{Name: "device_repetition", Pass: st.deviceMaxRun < 4,
 			Detail: fmt.Sprintf("longest same-device run %d scenes (max 3)", st.deviceMaxRun)},

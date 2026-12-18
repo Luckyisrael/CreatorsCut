@@ -18,7 +18,8 @@ component name; unknown names degrade to a plain text card.
   start; spread picks across the full duration.
 - Pacing is a directing choice: median scene 2–4s. Long unbroken footage
   needs a designed interruption or a layout change (pip/split/panel), not
-  just a cut.
+  just a cut. No bare-footage stretch over ~6s without a device;
+  designed beats carry at least a third of the runtime.
 
 ## Choosing the designed scene
 

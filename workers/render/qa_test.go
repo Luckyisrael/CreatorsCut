@@ -168,3 +168,16 @@ func TestTextFaceCollisionsPiPSkipped(t *testing.T) {
 		t.Fatalf("pip composite collisions=%d want 0 (speaker in window)", got)
 	}
 }
+
+// S4 density: a long bare-footage plan fails both static stretch
+// (12s cap) and the designed-share floor (35% over 20s+).
+func TestPerceivedEditChecksDensity(t *testing.T) {
+	p := planWith([]ir.Scene{{Kind: ir.SceneFootage, Src: "x.mp4", In: 0, Out: 30}}, "bed-01")
+	got := PerceivedEditChecks(p, nil)
+	if r, ok := checkByName(got, "static_stretch"); !ok || r.Pass {
+		t.Errorf("static_stretch should fail at 30s: %+v", r)
+	}
+	if r, ok := checkByName(got, "designed_share"); !ok || r.Pass {
+		t.Errorf("designed_share should fail at 0%%/30s: %+v", r)
+	}
+}

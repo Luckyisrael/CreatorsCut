@@ -192,9 +192,13 @@ func (p *Plan) perceivedEditGuardrails() error {
 	const (
 		maxFacelessShare   = 0.40
 		maxFacelessStretch = 8.0
-		maxStaticStretch   = 24.0
+		maxStaticStretch   = 12.0
+		// Designed-share floor (S4, quality sprint): over 20s+ a plan
+		// that is mostly bare footage failed, however clean the cuts.
+		// Lab evidence: directed plans measured 56–65% designed.
+		minDesignedShare = 0.35
 	)
-	var total, faceless, longestFaceless, facelessRun, staticRun, longestStatic float64
+	var total, faceless, longestFaceless, facelessRun, staticRun, longestStatic, designed float64
 	for _, s := range p.Scenes {
 		d := s.Duration()
 		total += d
@@ -206,6 +210,9 @@ func (p *Plan) perceivedEditGuardrails() error {
 			}
 		} else {
 			facelessRun = 0
+		}
+		if s.Kind == SceneCard || s.Kind == SceneComposite || s.Kind == SceneImage {
+			designed += d
 		}
 		if s.Kind == SceneFootage && (s.Layout == "" || s.Layout == LayoutFull) && s.Zoom <= 1 {
 			staticRun += d
@@ -227,6 +234,9 @@ func (p *Plan) perceivedEditGuardrails() error {
 	}
 	if longestStatic > maxStaticStretch {
 		return fmt.Errorf("plan: visually static footage stretch %.1fs exceeds %.0fs — add a device (zoom, layout change, composite, card)", longestStatic, maxStaticStretch)
+	}
+	if total > 20 && designed/total < minDesignedShare {
+		return fmt.Errorf("plan: designed scenes are %.0f%% of runtime (min %.0f%% over 20s+) — convert bare footage stretches to composite/pip/card beats", 100*designed/total, 100*minDesignedShare)
 	}
 	// Full-screen cards hide the speaker entirely; they are climax tools,
 	// not the default designed beat. More than five per plan means the

@@ -18,9 +18,9 @@ func reviseBasePlan() *ir.Plan {
 		Meta: ir.Meta{Type: "talking_head_reel", Version: ir.PlanVersion,
 			Outputs: []ir.Output{{Aspect: "9:16", Width: 1080, Height: 1920}}},
 		Scenes: []ir.Scene{
-			{Kind: ir.SceneFootage, Src: "mezz.mp4", In: 0, Out: 10, Speed: 1, Layout: ir.LayoutFull, Audio: ir.AudioVoiceFull, Reason: "hook"},
+			{Kind: ir.SceneFootage, Src: "mezz.mp4", In: 0, Out: 6, Speed: 1, Layout: ir.LayoutFull, Audio: ir.AudioVoiceFull, Reason: "hook"},
 			{Kind: ir.SceneCard, Component: "list_card", Text: "OLD TITLE", Items: []string{"one two"}, Dur: 3, Reason: "steps"},
-			{Kind: ir.SceneFootage, Src: "mezz.mp4", In: 10, Out: 20, Speed: 1, Layout: ir.LayoutFull, Audio: ir.AudioVoiceFull, Reason: "close"},
+			{Kind: ir.SceneFootage, Src: "mezz.mp4", In: 9, Out: 15, Speed: 1, Layout: ir.LayoutFull, Audio: ir.AudioVoiceFull, Reason: "close"},
 		},
 	}
 }
@@ -68,7 +68,7 @@ func TestReviseScenesSurgical(t *testing.T) {
 
 func TestReviseScenesCarriesFootageSrc(t *testing.T) {
 	base := reviseBasePlan()
-	content := `{"replacements":{"0":[{"kind":"footage","in":0,"out":10,"speed":1,"layout":"full","audio":"voice_full","reason":"fixed"}]}}`
+	content := `{"replacements":{"0":[{"kind":"footage","in":0,"out":6,"speed":1,"layout":"full","audio":"voice_full","reason":"fixed"}]}}`
 	srv := reviseServer(t, content, nil)
 	defer srv.Close()
 	cfg := &LLMConfig{BaseURL: srv.URL, APIKey: "k", Model: "m", Style: "openai", Temperature: 0.6, MaxTokens: 16384}

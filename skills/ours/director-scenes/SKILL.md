@@ -33,6 +33,14 @@ sequenced UI life (a mock that behaves: bubbles type, bars fill,
 charts draw), animated sequences (elements act out the beat), or
 cursor-led action (screen content only — the click ignites the beat).
 
+## Pacing density
+
+No more than ~6s of bare footage in a row: long stretches need a
+device (punch-in zoom, layout change, PiP/composite beat, overlay).
+Median scene 2–4s. Designed beats (cards, composites) carry at
+least a third of the runtime — a plan that is mostly unbroken
+talking head failed, however clean the cuts.
+
 ## Graphic beats: PiP is the default
 
 When a graphic beat plays over talking-head footage, use a COMPOSITE:
