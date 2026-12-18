@@ -468,3 +468,34 @@ func TestCompositeLightTextFloor(t *testing.T) {
 		}
 	}
 }
+
+// Caption phrases must break at sentence/clause boundaries, not at an
+// arbitrary timebox mid-clause (S5; live fragments: "buy it they will
+// instantly", trailing lone words).
+func TestCaptionPhraseGrouping(t *testing.T) {
+	foot := ir.Scene{Kind: ir.SceneFootage, Src: "x.mp4", In: 0, Out: 10, Dur: 10}
+	mk := func(texts []string, start float64) []facts.Word {
+		var ws []facts.Word
+		for i, tx := range texts {
+			ws = append(ws, facts.Word{Text: tx, Start: start + float64(i)*0.4, End: start + float64(i)*0.4 + 0.3})
+		}
+		return ws
+	}
+	ws := mk([]string{"Hello", "world.", "this", "is", "great,", "really"}, 0.5)
+	got := captionSpans(foot, ws)
+	var texts []string
+	for _, g := range got {
+		texts = append(texts, g.Text)
+	}
+	want := []string{"Hello world.", "this is great, really"}
+	if strings.Join(texts, "|") != strings.Join(want, "|") {
+		t.Fatalf("groups=%q want %q", texts, want)
+	}
+
+	// Lone trailing word folds into the previous phrase.
+	ws2 := append(mk([]string{"One", "two"}, 1), facts.Word{Text: "three", Start: 4.5, End: 4.8})
+	got = captionSpans(foot, ws2)
+	if len(got) != 1 || got[0].Text != "One two three" {
+		t.Fatalf("orphan merge failed: %+v", got)
+	}
+}

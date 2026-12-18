@@ -548,13 +548,22 @@ func captionSpans(s ir.Scene, words []facts.Word) []overlaySpan {
 		}
 		have = false
 	}
+	// Phrase-aware grouping (S5): break at sentence punctuation, at
+	// clause punctuation on longer phrases, at real pauses (>0.8s),
+	// and only then at timebox/length caps. The previous timebox-only
+	// grouping chopped mid-clause ("buy it they will instantly").
+	lastWord := ""
 	lastEnd := 0.0
 	for _, w := range words {
 		if w.End <= s.In || w.Start >= s.Out {
 			continue
 		}
-		if have && (w.Start-lastEnd > 0.45 || w.Start-cur.start > 1.8 || len(cur.text)+len(w.Text) > 42) {
-			flush()
+		if have {
+			sentenceEnd := strings.HasSuffix(lastWord, ".") || strings.HasSuffix(lastWord, "!") || strings.HasSuffix(lastWord, "?")
+			clauseEnd := (strings.HasSuffix(lastWord, ",") || strings.HasSuffix(lastWord, ";") || strings.HasSuffix(lastWord, ":")) && w.Start-cur.start > 1.2
+			if sentenceEnd || clauseEnd || w.Start-lastEnd > 0.8 || w.Start-cur.start > 2.6 || len(cur.text)+len(w.Text) > 48 {
+				flush()
+			}
 		}
 		if !have {
 			cur = grp{start: w.Start, end: w.End, text: w.Text}
@@ -563,9 +572,20 @@ func captionSpans(s ir.Scene, words []facts.Word) []overlaySpan {
 			cur.text += " " + w.Text
 			cur.end = w.End
 		}
+		lastWord = w.Text
 		lastEnd = w.End
 	}
 	flush()
+	// A lone trailing word reads as a fragment ("...running as a" was
+	// the tail of a split phrase) — fold it into the previous group.
+	if len(groups) > 1 {
+		last := groups[len(groups)-1]
+		if len(strings.Fields(last.text)) == 1 {
+			groups[len(groups)-2].text += " " + last.text
+			groups[len(groups)-2].end = last.end
+			groups = groups[:len(groups)-1]
+		}
+	}
 	out := make([]overlaySpan, 0, len(groups))
 	for _, g := range groups {
 		if len(out) >= 12 {

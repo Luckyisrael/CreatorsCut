@@ -48,7 +48,10 @@ phrasing → S6 re-render all 3 + contact sheets vs Example.
       floor 35% over 20s+ in validator + QA (mirrored). All three
       existing lab plans still validate (static 4.0/11.1/8.3s,
       designed 52/56/61%, collisions 0 under S1+S2 geometry).
-- [ ] S5 Caption phrase grouping + type size.
+- [x] S5 Caption phrase grouping + type size. Phrase-aware breaks
+      (sentence punctuation, clause punctuation on longer phrases,
+      pauses >0.8s, then 2.6s/48-char caps) + lone-trailing-word
+      merge. Type/contrast already bumped in S3 (.34em, .72 alpha).
 - [ ] S6 Re-render Test/New/FreshTest, contact sheets vs Example,
       owner verdict.
 
