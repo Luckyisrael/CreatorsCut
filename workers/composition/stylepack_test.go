@@ -112,15 +112,15 @@ func TestFootageVideoCoversFrame(t *testing.T) {
 // and sub/list text must inherit a scaled root size, not the 16px
 // browser default.
 func TestTitleSizeScalesWithCanvas(t *testing.T) {
-	if sz := titleSize(1080); sz < 100 || sz > 130 {
-		t.Fatalf("titleSize(1080)=%d, want ~113 (10.5%% of width)", sz)
+	if sz := titleSize(1080); sz < 120 || sz > 140 {
+		t.Fatalf("titleSize(1080)=%d, want ~129 (12%% of width)", sz)
 	}
 	s := ir.Scene{Kind: ir.SceneCard, Component: "text_card", Text: "HEADLINE", Dur: 2}
 	out := sceneFile(s, "scene-00", 1080, 1920, "", DefaultBrandKit, nil, nil, nil)
 	if !strings.Contains(out, "font-size:108px") {
 		t.Fatalf("scene root missing scaled font-size:\n%s", out[:min(len(out), 800)])
 	}
-	if !strings.Contains(out, "font-size:113px") {
+	if !strings.Contains(out, "font-size:129px") {
 		t.Fatalf("text_card title not sized via titleSize:\n%s", out[:min(len(out), 800)])
 	}
 }
@@ -361,7 +361,7 @@ func TestCompositeSlamJustifiesLow(t *testing.T) {
 func TestCompositeStatPills(t *testing.T) {
 	s := ir.Scene{Kind: ir.SceneComposite, Component: "stat_card", Src: "x.mp4", In: 0, Out: 6, Dur: 6, Text: "AFRICA", Items: []string{"WHERE PRICE MATTERS"}}
 	out := sceneFile(s, "scene-00", 1080, 1920, "", DefaultBrandKit, nil, nil, nil)
-	for _, want := range []string{".composite-overlay .stat-num{background:rgba(10,10,10,.82)", ".composite-overlay .stat-label{background:rgba(10,10,10,.82)", ".composite-overlay{position:absolute;inset:0;background:rgba(8,8,12,.55)}"} {
+	for _, want := range []string{".composite-overlay .stat-num{background:rgba(10,10,10,.82)", ".composite-overlay .stat-label{background:rgba(10,10,10,.82)", ".composite-overlay{position:absolute;inset:0;background:rgba(8,8,12,.55);color:#fff"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("composite stat missing %q", want)
 		}
@@ -427,7 +427,7 @@ func TestCompositePiPLayout(t *testing.T) {
 	s := ir.Scene{Kind: ir.SceneComposite, Component: "diagram_card", Layout: ir.LayoutPiP,
 		Src: "x.mp4", In: 0, Out: 6, Dur: 6, Text: "PILLARS", Items: []string{"Budget"}}
 	out := sceneFile(s, "scene-00", 1080, 1920, "", DefaultBrandKit, nil, nil, nil)
-	for _, want := range []string{`class="pip-frame"`, `id="dg-title"`, "pip-canvas-text", "padding-right:48%"} {
+	for _, want := range []string{`class="pip-frame"`, `id="dg-title"`, "pip-canvas-text", "right:44%;bottom:24%"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("pip composite missing %q:\n%s", want, out[:min(len(out), 900)])
 		}
@@ -452,5 +452,19 @@ func TestCompositeInfoDefaultsToPiP(t *testing.T) {
 	out = sceneFile(full, "scene-00", 1080, 1920, "", DefaultBrandKit, nil, nil, nil)
 	if strings.Contains(out, `class="pip-frame"`) || !strings.Contains(out, `<div class="composite-overlay"`) {
 		t.Fatal("layout=full composite must stay graphic-over-footage")
+	}
+}
+
+// Text over footage must render light-on-scrim: kit ink is dark by
+// design for light card grounds, and dark-on-dark was invisible
+// (New.mp4 diagram title over a dark suit).
+func TestCompositeLightTextFloor(t *testing.T) {
+	s := ir.Scene{Kind: ir.SceneComposite, Component: "diagram_card", Layout: ir.LayoutFull,
+		Src: "x.mp4", In: 0, Out: 6, Dur: 6, Text: "THE REQUIREMENT"}
+	out := sceneFile(s, "scene-00", 1080, 1920, "", DefaultBrandKit, nil, nil, nil)
+	for _, want := range []string{".composite-overlay .card-title{color:#fff}", ".composite-overlay .card-sub{color:#fff"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("composite missing light-text rule %q", want)
+		}
 	}
 }
