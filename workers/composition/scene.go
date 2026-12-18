@@ -215,6 +215,27 @@ func gradeAttr(grade string) string {
 	return ` data-color-grading='` + strings.ReplaceAll(grade, "'", "&#39;") + `'`
 }
 
+// slamTweens emits the per-word slam entrances. Shared by card and
+// composite scenes — composites previously got an empty timeline
+// here, so their slams rendered static (found in S6 frame review).
+func slamTweens(s ir.Scene, d float64) string {
+	title, _ := cardParts(s)
+	words := strings.Fields(title)
+	total := 0
+	for _, w := range words {
+		total += len(w) + 1
+	}
+	var b strings.Builder
+	t := 0.15
+	span := d * 0.55
+	for i, w := range words {
+		b.WriteString(fmt.Sprintf(`tl.fromTo("#ks-%d",{opacity:0,scale:1.45,filter:"blur(10px)"},{opacity:1,scale:1,filter:"blur(0px)",duration:0.22,ease:"power4.out"},%s);`,
+			i, fnum(t)))
+		t += span * float64(len(w)+1) / float64(max(total, 1))
+	}
+	return b.String()
+}
+
 // sceneJS builds the GSAP timeline. Kinetic but restrained: content arrives,
 // holds, and leaves — motion performs, never breathes.
 func sceneJS(s ir.Scene, overlays []overlaySpan, caps []overlaySpan, typedTimes []float64) string {
@@ -223,6 +244,9 @@ func sceneJS(s ir.Scene, overlays []overlaySpan, caps []overlaySpan, typedTimes 
 		js := `const tl=gsap.timeline({paused:true});`
 		if s.Zoom > 1 {
 			js += fmt.Sprintf(`tl.fromTo("#vidwrap",{scale:1},{scale:%s,duration:%s,ease:"power1.inOut"},0);`, fnum(s.Zoom), fnum(d))
+		}
+		if ir.CanonicalComponent(s.Component) == "kinetic_slam" {
+			js += slamTweens(s, d)
 		}
 		for i, ov := range overlays {
 			js += fmt.Sprintf(`tl.fromTo("#ol-%d",{opacity:0,y:14},{opacity:1,y:0,duration:0.18,ease:"power3.out"},%s);`, i, fnum(ov.Start))
@@ -247,19 +271,7 @@ func sceneJS(s ir.Scene, overlays []overlaySpan, caps []overlaySpan, typedTimes 
 	var b strings.Builder
 	b.WriteString(`const tl=gsap.timeline({paused:true});`)
 	if ir.CanonicalComponent(s.Component) == "kinetic_slam" {
-		title, _ := cardParts(s)
-		words := strings.Fields(title)
-		total := 0
-		for _, w := range words {
-			total += len(w) + 1
-		}
-		t := 0.15
-		span := d * 0.55
-		for i, w := range words {
-			b.WriteString(fmt.Sprintf(`tl.fromTo("#ks-%d",{opacity:0,scale:1.45,filter:"blur(10px)"},{opacity:1,scale:1,filter:"blur(0px)",duration:0.22,ease:"power4.out"},%s);`,
-				i, fnum(t)))
-			t += span * float64(len(w)+1) / float64(max(total, 1))
-		}
+		b.WriteString(slamTweens(s, d))
 		return b.String() + seamFade(s, d)
 	}
 	if isTyped(s) {

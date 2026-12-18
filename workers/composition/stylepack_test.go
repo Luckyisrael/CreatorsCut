@@ -347,10 +347,10 @@ func absDiff(a, b int) int {
 func TestCompositeSlamJustifiesLow(t *testing.T) {
 	s := ir.Scene{Kind: ir.SceneComposite, Component: "kinetic_slam", Src: "x.mp4", In: 0, Out: 6, Dur: 6, Text: "PRICE MATTERS"}
 	out := sceneFile(s, "scene-00", 1080, 1920, "", DefaultBrandKit, nil, nil, nil)
-	if !strings.Contains(out, ".composite-overlay .slam-wrap{justify-content:flex-end") {
+	if !strings.Contains(out, ".composite-overlay .slam-wrap{flex-direction:column;flex-wrap:nowrap;justify-content:flex-end") {
 		t.Fatalf("composite slam not justified low:\n%s", out[:min(len(out), 900)])
 	}
-	if !strings.Contains(out, "composite-overlay") || !strings.Contains(out, `id="ks-0"`) {
+	if !strings.Contains(out, "composite-overlay") || !strings.Contains(out, `id="ks-0"`) || !strings.Contains(out, `fromTo("#ks-0"`) {
 		t.Fatalf("composite kinetic slam not rendered over footage:\n%s", out[:min(len(out), 900)])
 	}
 }
