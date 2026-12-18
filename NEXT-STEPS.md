@@ -52,8 +52,20 @@ phrasing → S6 re-render all 3 + contact sheets vs Example.
       (sentence punctuation, clause punctuation on longer phrases,
       pauses >0.8s, then 2.6s/48-char caps) + lone-trailing-word
       merge. Type/contrast already bumped in S3 (.34em, .72 alpha).
-- [ ] S6 Re-render Test/New/FreshTest, contact sheets vs Example,
-      owner verdict.
+- [x] S6 Re-render Test/New/FreshTest, contact sheets vs Example,
+      owner verdict. All three finals PASS every QA check incl.
+      `text_face_collisions` 0; sampled frames (21 across the three):
+      no text over any face (diagram above forehead, chat/pills on
+      canvas with PiP window, slam stack bottom-right clear of
+      mouth). Finals copied to `lab-outputs/quality-sprint/`
+      (test-edit/new-edit/fresh-edit.mp4) for owner review.
+      Residuals, honestly: short-block canvases still have void
+      (Example fills more); typed openings sparse mid-animation;
+      music is still the default bed (catalog auth pending, old
+      item 1); loudness −16 LUFS vs Example −9.95; New/Fresh plans
+      predate sprint doctrine — renderer fixes are proven on them,
+      planner uptake of S4 density/PiP doctrine on fresh long plans
+      is spot-checked on Test only (Groq quota).
 
 ## Fix A — MUSIC_DIR default (item 5)
 
