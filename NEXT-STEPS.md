@@ -70,23 +70,32 @@ caption_coverage 0.78→1.00, faceless_share 0.22→0, longest_faceless
 1.9s→0, but worsened designed_share 0.58→0.35 and longest_static
 0→2.9s. Regenerating the whole plan reshuffles every metric — the fix
 is surgical revision (replace only flagged scenes, splice, validate),
-which preserves untouched scenes by construction. New/FreshTest
-measurement blocked: Groq org daily token cap (TPD 200k) exhausted
-during B1/B2 runs, reset ~36m after 01:19 WAT. Re-run the B2 harness
-per video after reset to complete the table.
+which preserves untouched scenes by construction. New: critic found 3
+real issues (text_overflow ×2, text_placement) on B1's plan; the
+surgical revision call itself was quota-blocked (TPD rolling refill).
+FreshTest: not measured (quota). **Gate verdict: NOT PROVEN** —
+mechanism proven on Test only; strict improve-without-worsening not
+met by regeneration, surgical path implemented + mock-tested but its
+live measurement is pending quota. To finish: after Groq TPD refills,
+re-run the B2 harness per video (storyboard → critique → surgical
+revision → metrics) and complete the table. Note the free-tier budget
+constraint this exposed: one evidence round (3 two-pass plans +
+critiques + revisions) exhausted the 200k/day org cap.
 
 ## Fix C — Diversity metric becomes a QA warning (item 2, plan §4.4)
 
 `diversity_similarity_prev` is recorded but nothing reacts to a bad
 score.
 
-- [ ] Threshold chosen from B1/B2 evidence (not guessed).
-- [ ] `render.DiversityCheck(sim)` result appended in jobs QA
+- [x] Threshold chosen from B1/B2 evidence (not guessed). (0.60:
+      cross-video max 0.21, same-source replan 0.33.)
+- [x] `render.DiversityCheck(sim)` result appended in jobs QA
       (`qa.json` `_plan`), non-blocking like other QA failures.
-- [ ] Unit tests for the check; live job run shows it in `qa.json`.
-      Code + unit tests done: threshold 0.60 (B1 evidence in
-      `render.DiversityCheck`); live `qa.json` verification pending
-      Groq quota reset (needs a full job run).
+- [x] Unit tests for the check; live job run shows it in `qa.json`.
+      Live proof: `TestLiveDiversityCheckInQA` (CREATORSCUT_LIVE=1,
+      baseline planner + seeded previous job, no LLM quota) PASS
+      2026-12-18 — found and fixed a latent mezzanine-contract bug
+      for already-conforming sources along the way.
 
 ## Item 1 — Per-scene render cache + overlay-only transparency (plan §4.3)
 
