@@ -577,14 +577,13 @@ func (m *Manager) critiqueRevision(ctx context.Context, j *Job, p **ir.Plan, f *
 		return
 	}
 	fmt.Fprintf(os.Stderr, "[jobs] %s critic found %d issue(s), revising once\n", j.ID, len(issues))
+	// Surgical revision: replace only flagged scenes. Full-plan
+	// regeneration reshuffles every metric (measured on Test.mp4,
+	// NEXT-STEPS B2) and burns a full generation's tokens.
 	aug := doctrine + "\n\nCRITIQUE FIXES REQUIRED (address every issue, keep everything else):\n" + plan.DescribeIssues(issues)
-	lp, err := cfg.Generate(ctx, f, pp, aug)
+	lp, err := cfg.ReviseScenes(ctx, f, pp, doctrine, *p, issues)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "[jobs] %s critic revision failed (%v) — keeping plan\n", j.ID, err)
-		return
-	}
-	if err := lp.Validate(); err != nil {
-		fmt.Fprintf(os.Stderr, "[jobs] %s critic revision invalid (%v) — keeping plan\n", j.ID, err)
 		return
 	}
 	*p = lp
