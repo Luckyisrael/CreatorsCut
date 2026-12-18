@@ -103,3 +103,25 @@ func TestDeviceSimilarity(t *testing.T) {
 		t.Fatalf("empty sequence: got %v want 0", got)
 	}
 }
+
+func TestDiversityCheckThreshold(t *testing.T) {
+	for _, tc := range []struct {
+		sim  float64
+		pass bool
+	}{
+		{0.07, true}, // measured cross-video (Test–New)
+		{0.21, true}, // measured cross-video max (New–Fresh)
+		{0.33, true}, // measured same-source replan
+		{DiversityWarnThreshold, true},
+		{0.85, false},
+		{1.0, false},
+	} {
+		got := DiversityCheck(tc.sim)
+		if got.Name != "device_diversity" || got.Pass != tc.pass {
+			t.Fatalf("DiversityCheck(%v) = %+v, want pass=%v", tc.sim, got, tc.pass)
+		}
+		if got.Detail == "" {
+			t.Fatal("detail must explain the verdict for qa.json readers")
+		}
+	}
+}

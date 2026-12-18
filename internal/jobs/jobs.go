@@ -403,11 +403,13 @@ func (m *Manager) runRender(ctx context.Context, j *Job) {
 		qaByFile[filepath.Base(path)] = render.RunChecks(ctx, path, expected, checks)
 	}
 	qaByFile["_plan"] = render.PerceivedEditChecks(&p, &f)
-	writeArtifact(j.OutDir, "qa.json", qaByFile)
 	metrics := render.PlanMetrics(&p, &f)
 	if prev := m.previousPlanScenes(j); prev != nil {
-		metrics["diversity_similarity_prev"] = render.DeviceSimilarity(prev, p.Scenes)
+		sim := render.DeviceSimilarity(prev, p.Scenes)
+		metrics["diversity_similarity_prev"] = sim
+		qaByFile["_plan"] = append(qaByFile["_plan"], render.DiversityCheck(sim))
 	}
+	writeArtifact(j.OutDir, "qa.json", qaByFile)
 	writeArtifact(j.OutDir, "plan-metrics.json", metrics)
 	m.setStatus(j, StatusDone, "done")
 }
