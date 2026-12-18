@@ -58,6 +58,14 @@ type RenderOpts struct {
 	// When set it replaces the per-scene footage audio bus entirely — the
 	// voice plays under every scene, cards and images included.
 	VoiceOver string
+	// SceneCacheDir holds per-scene rendered clips (empty →
+	// WorkDir/scene-cache). Jobs pass a shared dir under the data root
+	// so identical scenes reuse across jobs.
+	SceneCacheDir string
+	// NoLock sets HYPERFRAMES_RENDER_LOCK=off for this render. Used by
+	// parallel per-scene renders, which would otherwise queue behind
+	// the per-account render lock and never actually overlap.
+	NoLock bool
 }
 
 // RunHyperFrames executes the pinned CLI inside projectDir.
@@ -132,6 +140,9 @@ func hfEnv(opts RenderOpts) []string {
 	}
 	if browser != "" {
 		env = replaceEnv(env, "HYPERFRAMES_BROWSER_PATH", browser)
+	}
+	if opts.NoLock {
+		env = replaceEnv(env, "HYPERFRAMES_RENDER_LOCK", "off")
 	}
 	return env
 }
